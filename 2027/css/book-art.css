@@ -67,7 +67,10 @@
 .stage-bg::before, .stage-bg::after { opacity: .35; }
 
 .book-cover-front {
-  background: #832120 url('../assets/art/ram-jacket.webp') center / cover no-repeat;
+  background: #832120 url('../assets/art/cover-wide-a363fb51.webp') center / cover no-repeat;
+}
+@media (max-width: 600px) {
+  .book-cover-front { background-image: url('../assets/art/cover-mobile-db430cc5.webp'); }
 }
 .book-cover-title-block {
   bottom: 5%;
@@ -75,7 +78,7 @@
   text-shadow: 0 1px 8px #52221c;
 }
 .book-cover-title span { color: #edcf92; }
-.book-cover-summary { color: #f7deab; border-color: #e5bf77a6; }
+.book-cover-blessing { color: #f7deab; font-family: var(--font-title); font-weight: 520; }
 .book-cover-back {
   background: linear-gradient(180deg, #701a1ae8 0%, #791b19b8 35%, #641b194d 75%),
     #79241e url('../assets/art/plate-nuts.webp') center / cover no-repeat;
@@ -119,6 +122,8 @@
   box-shadow: none;
 }
 .catalog-image.is-source-frame img { padding: .25cqw; }
+.detail-visual:has(.detail-image-note) { flex-direction: column; gap: 8px; }
+.detail-image-note { font-size: 11px; line-height: 1.4; color: #695b51; }
 .catalog-heading {
   align-items: center;
   position: relative;
@@ -130,6 +135,41 @@
   border-bottom: 2px solid #bea16c;
 }
 .catalog-heading-copy { max-width: 81%; }
+.catalog-brand-line {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.8cqw, 12px);
+}
+.brand-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  background: #fffaf0;
+  border-radius: 3px;
+  line-height: 0;
+}
+.brand-mark img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: clamp(43px, 16cqw, 100px);
+  max-height: clamp(24px, 6.4cqw, 42px);
+  object-fit: contain;
+}
+.catalog-brand-line .brand-mark:only-child img { max-width: clamp(80px, 26cqw, 154px); }
+.brand-mark[data-brand="星巴克"] { border-radius: 50%; padding: 0; background: #fff; }
+.brand-mark[data-brand="星巴克"] img { width: clamp(24px, 6.4cqw, 42px); height: auto; aspect-ratio: 1; }
+.brand-mark[data-brand="姚生记"] img { height: clamp(26px, 6.6cqw, 42px); }
+.brand-caption {
+  min-width: 0;
+  white-space: nowrap;
+  font-size: clamp(16px, 4.6cqw, 28px);
+}
+.catalog-long-title .brand-caption { font-size: clamp(12px, 3.45cqw, 22px); }
+.detail-badges { align-items: center; }
+.detail-badges .brand-mark img { max-width: 100px; max-height: 32px; }
 .catalog-part {
   align-self: end;
   padding: .2em .45em;
@@ -176,3 +216,7 @@
 @media (prefers-reduced-motion: reduce) {
   .book-frame { transition: none; }
 }
+
+.catalog-image.is-package-detail { display: flex; flex-direction: column; align-items: center; }
+.catalog-image.is-package-detail img { flex: 1 1 0; height: 0; min-height: 0; }
+.catalog-image.is-package-detail::after { content: attr(data-caption); font-size: clamp(9px, 1.8cqw, 11px); line-height: 1.2; color: #6f6050; }

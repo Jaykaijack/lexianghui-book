@@ -52,16 +52,26 @@
   margin-right: 0.08em;
 }
 
-.book-cover-summary {
-  width: fit-content;
-  min-width: 49%;
-  margin: clamp(7px, 2cqi, 13px) auto 0;
-  padding-top: clamp(6px, 1.2cqi, 9px);
-  border-top: 1px solid #c9a480;
+.book-cover-blessing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .8em;
+  margin: clamp(9px, 2.4cqi, 15px) 0 0;
   color: #6f4939;
-  font-size: clamp(11px, 2.4cqi, 14px);
-  line-height: 1.4;
-  letter-spacing: 0.1em;
+  font-size: clamp(13px, 3.1cqi, 19px);
+  line-height: 1.45;
+  letter-spacing: .13em;
+  white-space: nowrap;
+}
+
+.book-cover-blessing::before,
+.book-cover-blessing::after {
+  content: '';
+  width: clamp(15px, 5cqi, 32px);
+  height: 1px;
+  background: currentColor;
+  opacity: .64;
 }
 
 .book-cover-back {

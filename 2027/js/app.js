@@ -6,6 +6,30 @@
   var HYDRATE_WINDOW = 6;
   var SEARCH_BATCH_SIZE = 80;
 
+  var BRAND_MARKS = {
+    '来伊份': 'lyfen.webp', '三只松鼠': 'three-squirrels.webp',
+    '良品铺子': 'bestore.webp', '沃隆': 'wolong.webp', '洽洽': 'qiaqia.webp',
+    '科尔沁': 'kerchin.webp', '袋鼠先生': 'kangaroo.webp', '姚生记': 'yaoshengji.webp',
+    '江中猴菇': 'jiangzhong.webp', 'Danisa皇冠': 'danisa.webp',
+    '南区老大房': 'nq-laodafang.webp', '立丰': 'lifeng.webp', '法丽兹': 'franzzi.webp',
+    '姚朵朵': 'yaoduoduo.webp', '燕之坊': 'yanzhifang.webp',
+    '金龙鱼': 'jinlongyu.webp', '邻家饭香': 'linjiafanxiang.webp',
+    '特诺娜': 'tenorio.webp', '鲁花': 'luhua.webp', '清美': 'tramy.webp',
+    '皇家小虎': 'royal-tiger.webp', '威尔伯': 'wellburn.webp',
+    '印象外滩': 'impression-bund.webp', '牧森甄': 'musenzhen.webp',
+    '品尊轩': 'pinzunxuan.webp', '拾鲜生': 'shixiansheng.webp',
+    '爱森': 'aisen.webp', '巴比': 'babi.webp', '星巴克': 'starbucks.svg',
+    '神探伍伍': 'detective55.webp', '徐福记': 'xufuji.webp'
+  };
+
+  function brandMarkHtml(brand, file) {
+    var filename = file || BRAND_MARKS[brand];
+    if (!filename) return '';
+    return '<span class="brand-mark" data-brand="' + escapeHtml(brand) + '">' +
+      '<img src="assets/art/brands/' + escapeHtml(filename) + '" alt="' +
+      escapeHtml(brand) + '" draggable="false"></span>';
+  }
+
   var CATEGORY_THEME = {
     坚果礼盒: 'theme-crimson',
     零食礼包: 'theme-crimson',
@@ -224,6 +248,7 @@
             var p = slice[pIdx];
             indexedProducts.push({
               product: p,
+              seriesBrand: ser.brand,
               pageNum: curPageNum,
               searchText: [
                 p.brand,
@@ -258,14 +283,18 @@
   }
 
   /* ======================== 2. 商业画册页面渲染器 ======================== */
+  var initialLeaf = el('firstLeaf');
+  var jacketMarkup = initialLeaf ? initialLeaf.innerHTML : '';
+
   function renderCoverHtml() {
-    var meta = state.catalog.meta;
+    if (jacketMarkup) return jacketMarkup;
+    // Readers opened from a previously cached HTML entry have no initial leaf.
     return (
       '<div class="book-cover book-cover-front">' +
       '  <div class="book-cover-masthead">丁未羊年</div>' +
       '  <div class="book-cover-title-block">' +
       '    <h1 class="book-cover-title">乐享惠 <span>2027</span> 新年画册</h1>' +
-      '    <p class="book-cover-summary">' + escapeHtml(meta.seriesCount) + ' 个系列 · ' + escapeHtml(meta.productCount) + ' 款年礼</p>' +
+      '    <p class="book-cover-blessing">三阳开泰，福满人间</p>' +
       '  </div>' +
       '</div>'
     );
@@ -424,7 +453,16 @@
     return croppedThumbnails.has(key) ? 'assets/art/product-thumbs/' + key + '.webp' : product.image;
   }
 
+  function photoCaption(product) {
+    var image = product.image || '';
+    if (/-label\.webp$/.test(image)) return '包装细节';
+    if (/-contents\.webp$/.test(image)) return product.id === 's25-08' ? '礼盒内配局部' : '礼盒内配';
+    return '';
+  }
+
   function productImageClass(product) {
+    if (photoCaption(product)) return 'is-edited-photo is-package-detail';
+    if (/^assets\/(?:editorial\/|art\/product-thumbs\/)/.test(product.image || '')) return 'is-edited-photo';
     var key = imageFingerprint(product.image || '');
     if (croppedThumbnails.has(key)) return 'is-cropped-photo';
     if (/^(清美|皇家小虎)/.test(product.brand) || framedThumbnails.has(key)) {
@@ -439,12 +477,22 @@
     var brand = series.brand || '';
     var subject = series.title || brand || series.category;
     var imprints = [series.category];
-    if (brand && !subject.includes(brand)) imprints.push(brand);
+    var mark = brandMarkHtml(brand);
+    if (!mark && brand && !subject.includes(brand)) imprints.push(brand);
 
     var html = '<div class="catalog-sheet ' + escapeHtml(pageObj.theme) + '">';
     html += '<header class="catalog-heading"><div class="catalog-heading-copy">';
     html += '<p class="catalog-imprint">' + escapeHtml(imprints.join(' · ')) + '</p>';
-    html += '<h3 class="catalog-series-name">' + escapeHtml(subject) + '</h3></div>';
+    if (mark) {
+      var caption = subject.startsWith(brand) ? subject.slice(brand.length).trim() : subject;
+      if (!caption && ['星巴克', '神探伍伍', '特诺娜', '姚生记'].includes(brand)) caption = brand;
+      var longClass = caption.length >= 8 ? ' catalog-long-title' : '';
+      html += '<h3 class="catalog-series-name catalog-brand-line' + longClass + '">' + mark +
+        (caption ? '<span class="brand-caption">' + escapeHtml(caption) + '</span>' : '') + '</h3>';
+    } else {
+      html += '<h3 class="catalog-series-name">' + escapeHtml(subject) + '</h3>';
+    }
+    html += '</div>';
     if (pageObj.partTotal > 1) {
       html += '<span class="catalog-part">' + pageObj.partIndex + ' / ' + pageObj.partTotal + '</span>';
     }
@@ -458,7 +506,8 @@
       var specs = previewContents(product, count <= 4 ? 6 : 4);
 
       html += '<article class="editorial-item catalog-product' + (wide ? ' is-wide' : '') + '" data-sku-id="' + escapeHtml(product.id) + '">';
-      html += '<div class="catalog-image ' + productImageClass(product) + '">';
+      html += '<div class="catalog-image ' + productImageClass(product) + '"' +
+        (photoCaption(product) ? ' data-caption="' + escapeHtml(photoCaption(product)) + '"' : '') + '>';
       html += thumbnail
         ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '" decoding="async" draggable="false">'
         : placeholderGiftSvg();
@@ -519,7 +568,9 @@
   function hydrateWindow(centerIdx) {
     if (!state.pageNodes || state.pageNodes.length === 0) return;
     var start = Math.max(0, centerIdx - HYDRATE_WINDOW);
-    var end = Math.min(state.pages.length - 1, centerIdx + HYDRATE_WINDOW);
+    // The closed book only needs the cover and the first opening spread.
+    var lookAhead = centerIdx === 0 ? 2 : HYDRATE_WINDOW;
+    var end = Math.min(state.pages.length - 1, centerIdx + lookAhead);
     for (var i = start; i <= end; i++) {
       if (state.hydrated.has(i)) continue;
       var node = state.pageNodes[i];
@@ -614,15 +665,16 @@
 
     pf.loadFromHTML(root.querySelectorAll('.page'));
     pf.on('flip', function (e) {
+      var changedPage = state.pageFlip === pf && state.currentPageIndex !== e.data;
       state.currentPageIndex = e.data;
       hydrateWindow(e.data);
       syncPageControls();
-      if (global.FlipSound) global.FlipSound.playFlip();
+      if (changedPage && global.FlipSound) global.FlipSound.playFlip();
     });
 
     if (targetPageIndex > 0 && targetPageIndex < state.pages.length) {
       pf.turnToPage(targetPageIndex);
-      state.currentPageIndex = targetPageIndex;
+      state.currentPageIndex = pf.getCurrentPageIndex();
     } else {
       state.currentPageIndex = 0;
     }
@@ -732,7 +784,7 @@
       var p = state.pages[i];
       var title = '封面';
       var sub = state.catalog.meta.title;
-      var preview = 'assets/art/ram-jacket.webp';
+      var preview = 'assets/art/cover-thumb-5995883c.webp';
       if (p.type === 'toc') {
         title = p.section === 'ambient' ? '上篇目录' : '下篇目录';
         sub = '按品类查找系列';
@@ -790,6 +842,13 @@
     if (!found) return;
     var p = found.product;
     var display = displayProduct(p);
+    var markBrand = found.seriesBrand;
+    var itemMark = brandMarkHtml(markBrand);
+    if (markBrand === '老蟹坊' && p.name.includes('海鲜港') &&
+        /\/(1ffcb20800|5542ce1c16|eadefaf7d2)\.webp$/.test(p.image || '')) {
+      markBrand = '海鲜港';
+      itemMark = brandMarkHtml(markBrand, 'haixiangang.webp');
+    }
     var isFresh = p.section === 'fresh';
     var pr = formatPriceParts(p.retailPrice);
 
@@ -804,16 +863,20 @@
       contentsHtml = '<p class="detail-empty-note">套餐明细请参考主图或详询客服确认最新配置。</p>';
     }
 
+    var photoNote = (found.seriesBrand === '清美' || p.id === 's08-05')
+      ? '<small class="detail-image-note">图片仅供参考，商品以实际发货为准。</small>' : '';
+    if (photoCaption(p)) photoNote = '<small class="detail-image-note">' + escapeHtml(photoCaption(p)) + '</small>';
     var imgHtml = p.image
       ? '<img src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.name) + '">'
       : placeholderGiftSvg();
 
     el('detailContent').innerHTML =
-      '<div class="detail-visual">' + imgHtml + '</div>' +
+      '<div class="detail-visual">' + imgHtml + photoNote + '</div>' +
       '<div class="detail-info">' +
       '  <div class="detail-badges">' +
       '    <span class="detail-badge' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(p.category) + '</span>' +
-      '    <span class="detail-badge' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(p.brand) + '</span>' +
+      itemMark +
+      ((!itemMark || p.brand !== markBrand) ? '<span class="detail-badge' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(p.brand) + '</span>' : '') +
       (isFresh ? '<span class="detail-badge is-fresh">冷链生鲜</span>' : '') +
       '  </div>' +
       '  <h2 id="detailTitle" class="detail-title">' + escapeHtml(display.name) + '</h2>' +
@@ -1090,6 +1153,7 @@
     el('btnThumbs').addEventListener('click', function () {
       var panel = el('thumbStripPanel');
       panel.hidden = !panel.hidden;
+      if (!panel.hidden && !el('thumbStripScroll').hasChildNodes()) renderThumbStrip();
       el('btnThumbs').classList.toggle('active', !panel.hidden);
     });
     el('btnCloseThumbs').addEventListener('click', function () {
@@ -1178,11 +1242,23 @@
       }
     });
 
-    el('btnSound').addEventListener('click', function () {
-      if (!global.FlipSound) return;
+    var soundButton = el('btnSound');
+    function syncSoundButton() {
+      var available = global.FlipSound && (global.AudioContext || global.webkitAudioContext);
+      var on = !!available && global.FlipSound.isEnabled();
+      soundButton.disabled = !available;
+      soundButton.classList.toggle('active', on);
+      soundButton.setAttribute('aria-pressed', String(on));
+      soundButton.setAttribute('aria-label', '翻页音效');
+      soundButton.title = available ? (on ? '关闭翻页音效' : '开启翻页音效') : '此浏览器不支持翻页音效';
+      soundButton.querySelector('span').textContent = on ? '有声' : '静音';
+      soundButton.querySelector('svg path').setAttribute('d', on ? 'M15 8a6 6 0 0 1 0 8 M18 5a10 10 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6');
+    }
+    syncSoundButton();
+    soundButton.addEventListener('click', function () {
       var on = global.FlipSound.toggle();
-      el('btnSound').classList.toggle('active', on);
-      el('btnSound').setAttribute('aria-pressed', String(on));
+      syncSoundButton();
+      if (on) global.FlipSound.playFlip();
     });
 
     el('btnShare').addEventListener('click', openShareModal);
@@ -1258,8 +1334,12 @@
     }
 
     initFlipbook(startIdx);
-    renderThumbStrip();
     bindEvents();
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        document.documentElement.classList.remove('reader-booting', 'opens-inside');
+      });
+    });
   }
 
   document.addEventListener('DOMContentLoaded', loadCatalogAndStart);
