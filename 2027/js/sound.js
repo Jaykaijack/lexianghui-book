@@ -1,76 +1,110 @@
-/* Web Audio 合成轻柔纸张翻页声，零外部音频文件依赖 */
+/* Self-contained paper sound, including when the book is opened offline. */
 (function (global) {
   'use strict';
 
-  var AudioCtx = global.AudioContext || global.webkitAudioContext;
-  var ctx = null;
+  var AudioContext = global.AudioContext || global.webkitAudioContext;
+  var preferenceKey = 'lexianghui.2027.flipSound';
   var enabled = true;
+  var context;
+  var turningPage;
+  var currentSource;
+  var resumePromise;
+  var requestId = 0;
 
-  function ensureContext() {
-    if (!AudioCtx) return null;
-    if (!ctx) {
-      try {
-        ctx = new AudioCtx();
-      } catch (e) {
-        return null;
-      }
+  try { enabled = global.localStorage.getItem(preferenceKey) !== 'off'; } catch (e) {}
+
+  function makePaperSound(ac) {
+    var duration = 0.34;
+    var buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * duration), ac.sampleRate);
+    var data = buffer.getChannelData(0);
+    var low = 0;
+    var high = 0;
+    var peak = 0;
+    var seed = 2027;
+    // Two strokes: the sheet lifts and brushes the pages underneath it.
+    for (var i = 0; i < data.length; i++) {
+      var t = i / ac.sampleRate;
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      var noise = seed / 2147483648 - 1;
+      var brightness = 1500 + 2100 * Math.sin(Math.PI * t / duration);
+      low += (1 - Math.exp(-2 * Math.PI * 360 / ac.sampleRate)) * (noise - low);
+      high += (1 - Math.exp(-2 * Math.PI * brightness / ac.sampleRate)) * (noise - high);
+      var lift = 0.63 * Math.exp(-Math.pow((t - 0.09) / 0.046, 2));
+      var settle = Math.exp(-Math.pow((t - 0.205) / 0.051, 2));
+      data[i] = (high - low) * (lift + settle) * Math.sin(Math.PI * t / duration);
+      peak = Math.max(peak, Math.abs(data[i]));
     }
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(function () {});
+    for (var j = 0; j < data.length; j++) data[j] *= 0.72 / peak;
+    return buffer;
+  }
+
+  function unlock() {
+    if (!enabled || !AudioContext) return;
+    if (!context) {
+      try { context = new AudioContext(); } catch (e) { return; }
     }
-    return ctx;
+    if (context.state !== 'running' && !resumePromise) {
+      resumePromise = context.resume().then(function () {
+        resumePromise = null;
+      }, function () {
+        resumePromise = null;
+      });
+    }
+  }
+
+  function stopCurrent() {
+    if (currentSource) {
+      currentSource.stop();
+      currentSource = null;
+    }
   }
 
   function playFlip() {
-    if (!enabled) return;
-    var ac = ensureContext();
-    if (!ac) return;
-    try {
-      var duration = 0.14;
-      var sampleRate = ac.sampleRate;
-      var length = Math.floor(sampleRate * duration);
-      var buffer = ac.createBuffer(1, length, sampleRate);
-      var data = buffer.getChannelData(0);
-      for (var i = 0; i < length; i++) {
-        var t = i / length;
-        var env = Math.sin(Math.PI * t) * Math.pow(1 - t, 1.4);
-        data[i] = (Math.random() * 2 - 1) * env * 0.22;
-      }
-      var source = ac.createBufferSource();
-      source.buffer = buffer;
-
-      var filter = ac.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1400, ac.currentTime);
-      filter.frequency.exponentialRampToValueAtTime(2600, ac.currentTime + duration);
-      filter.Q.value = 1.1;
-
-      var gain = ac.createGain();
-      gain.gain.setValueAtTime(0.35, ac.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ac.currentTime + duration);
-
-      source.connect(filter);
-      filter.connect(gain);
-      gain.connect(ac.destination);
+    if (!enabled || !context) return;
+    var id = ++requestId;
+    var requested = Date.now();
+    function play() {
+      if (!enabled || id !== requestId || context.state !== 'running' || Date.now() - requested > 500) return;
+      if (!turningPage) turningPage = makePaperSound(context);
+      stopCurrent();
+      var source = context.createBufferSource();
+      source.buffer = turningPage;
+      source.playbackRate.value = 0.96 + Math.random() * 0.08;
+      source.connect(context.destination);
+      source.onended = function () {
+        source.disconnect();
+        if (currentSource === source) currentSource = null;
+      };
+      currentSource = source;
       source.start();
-    } catch (e) {
-      // Ignore autoplay restrictions before user gesture
     }
+    if (context.state === 'running') play();
+    else if (resumePromise) resumePromise.then(play);
   }
 
+  function setEnabled(value) {
+    enabled = !!value;
+    requestId++;
+    if (enabled) unlock();
+    else stopCurrent();
+    try { global.localStorage.setItem(preferenceKey, enabled ? 'on' : 'off'); } catch (e) {}
+    return enabled;
+  }
+
+  // The page-turn library reports navigation after the gesture and animation.
+  // Unlock directly inside touch, mouse or keyboard activation, including iOS.
+  function onGesture(event) {
+    if (!event.isTrusted || (event.type === 'pointerdown' && event.pointerType !== 'mouse')) return;
+    if (!(event.target.closest && event.target.closest('#btnSound'))) unlock();
+  }
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, onGesture, { capture: true, passive: true });
+  });
+
   global.FlipSound = {
-    isEnabled: function () {
-      return enabled;
-    },
-    setEnabled: function (val) {
-      enabled = !!val;
-      if (enabled) ensureContext();
-    },
-    toggle: function () {
-      enabled = !enabled;
-      if (enabled) ensureContext();
-      return enabled;
-    },
+    isEnabled: function () { return enabled; },
+    setEnabled: setEnabled,
+    toggle: function () { return setEnabled(!enabled); },
     playFlip: playFlip
   };
 })(window);
