@@ -785,7 +785,7 @@
       frame.classList.toggle('is-spread', !state.isMobile && cur > 1 && cur < total);
     }
     if (history && history.replaceState) {
-      history.replaceState(null, '', '#p=' + cur);
+      history.replaceState(null, '', global.location.pathname + global.location.search + (cur > 1 ? '#p=' + cur : ''));
     }
     updateThumbHighlight(cur);
   }
