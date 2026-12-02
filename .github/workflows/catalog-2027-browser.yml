@@ -1,0 +1,182 @@
+name: Check 2027 catalog in Chrome
+
+on:
+  push:
+    branches: [qa/catalog-2027-browser]
+    paths: [.github/workflows/catalog-2027-browser.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check the two Pages addresses and current DNS
+        run: |
+          node <<'NODE'
+          const { resolveCname } = require('node:dns/promises');
+          const { writeFileSync } = require('node:fs');
+
+          async function probe(url) {
+            const result = { url };
+            try {
+              const response = await fetch(url, {
+                redirect: 'manual', signal: AbortSignal.timeout(8000)
+              });
+              result.status = response.status;
+              result.redirect = response.headers.get('location');
+              result.catalog = response.ok &&
+                (await response.text()).includes('<title>乐享惠 2027 新年画册</title>');
+            } catch (error) {
+              result.error = error.cause?.code ?? error.name;
+            }
+            return result;
+          }
+
+          async function main() {
+            const [dns, ...addresses] = await Promise.all([
+              resolveCname('book.lexianghui.com.cn').catch(error => error.code),
+              probe('https://jaykaijack.github.io/lexianghui-book/2027/'),
+              probe('https://book.lexianghui.com.cn/2027/'),
+            ]);
+            console.log('CATALOG_DNS ' + JSON.stringify(dns));
+            for (const address of addresses) console.log('CATALOG_HTTP ' + JSON.stringify(address));
+            const reachable = addresses.findLast(address => address.catalog);
+            writeFileSync(process.env.RUNNER_TEMP + '/catalog-live-url', reachable?.url ?? '');
+          }
+
+          main().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install Playwright
+        run: npm install --prefix "$RUNNER_TEMP/catalog-check" --no-audit --no-fund --no-package-lock playwright@1.58.2
+
+      - name: Verify desktop and mobile reading
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >"$RUNNER_TEMP/catalog-http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --silent --retry 3 --retry-connrefused http://127.0.0.1:8765/2027/ > /dev/null
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { readFileSync } = require('node:fs');
+          const { chromium } = require(process.env.RUNNER_TEMP + '/catalog-check/node_modules/playwright');
+          const title = '乐享惠 2027 新年画册';
+          const liveUrl = readFileSync(process.env.RUNNER_TEMP + '/catalog-live-url', 'utf8');
+          const url = liveUrl || 'http://127.0.0.1:8765/2027/';
+
+          async function renderedFonts(session, selector) {
+            const { root } = await session.send('DOM.getDocument');
+            const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+            assert(nodeId, 'Missing font sample ' + selector);
+            const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+            assert(fonts.length && fonts.every(font => font.isCustomFont), 'Unexpected fallback for ' + selector);
+            return fonts.map(font => font.familyName);
+          }
+
+          async function check(browser, mobile) {
+            const viewport = mobile ? {width: 390, height: 844} : {width: 1440, height: 900};
+            const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+            try {
+              const page = await context.newPage();
+              const problems = [];
+              page.on('pageerror', error => problems.push(error.message));
+              page.on('response', response => {
+                if (response.status() >= 400 && /[.](css|js|webp|woff|json)([?]|$)/.test(response.url())) {
+                  problems.push(response.status() + ' ' + response.url());
+                }
+              });
+              const response = await page.goto(url);
+              assert(response.ok());
+              await page.waitForFunction(() => document.querySelectorAll('.page').length === 112);
+              assert.equal(await page.title(), title);
+              const heading = page.locator('h1.book-cover-title').first();
+              assert.equal(await heading.textContent(), title);
+
+              const cover = await heading.evaluate(async heading => {
+                await document.fonts.ready;
+                const style = getComputedStyle(heading);
+                const background = getComputedStyle(heading.closest('.book-cover-front')).backgroundImage;
+                const source = /url\("([^"]+)"\)/.exec(background)?.[1];
+                const image = new Image();
+                image.src = source;
+                await image.decode();
+                const range = document.createRange();
+                range.selectNodeContents(heading);
+                const text = range.getBoundingClientRect();
+                const box = heading.getBoundingClientRect();
+                return { fontSize: style.fontSize, image: image.naturalWidth,
+                  fits: text.left >= box.left - 1 && text.right <= box.right + 1 };
+              });
+              assert(cover.fits && cover.image > 0);
+              const session = await context.newCDPSession(page);
+              await session.send('DOM.enable');
+              await session.send('CSS.enable');
+              const coverFonts = await renderedFonts(session, 'h1.book-cover-title');
+              const pageNumber = page.locator('#pageJumpInput');
+              assert.equal(await pageNumber.inputValue(), '1');
+              const activate = selector => mobile ? page.locator(selector).tap() : page.locator(selector).click();
+              await activate('#btnNextPage');
+              await page.waitForFunction(() => document.querySelector('#pageJumpInput').value === '2');
+              await activate('#btnToc');
+              const entries = page.locator('#tocDrawer .drawer-series-btn');
+              assert.equal(await entries.count(), 56);
+              const firstEntry = entries.first();
+              if (mobile) await firstEntry.tap();
+              else await firstEntry.click();
+              await page.locator('#tocDrawer').waitFor({state: 'hidden'});
+              await page.waitForFunction(() => Number(document.querySelector('#pageJumpInput').value) > 2);
+
+              await activate('#btnSearch');
+              await page.locator('#searchInput').fill('皇家小虎');
+              const match = page.locator('#searchResults .search-result-item').first();
+              await match.waitFor();
+              assert.match(await match.innerText(), /皇家小虎/);
+              const target = await match.getAttribute('data-jump-page');
+              const sku = await match.getAttribute('data-sku-id');
+              if (mobile) await match.tap();
+              else await match.click();
+              await page.locator('#searchModal').waitFor({state: 'hidden'});
+              const card = '.page[data-page-num="' + target + '"] [data-sku-id="' + sku + '"]';
+              const image = page.locator(card + ' img').first();
+              await image.waitFor();
+              const dimensions = await image.evaluate(async image => {
+                await image.decode();
+                return [image.naturalWidth, image.naturalHeight];
+              });
+              assert(dimensions.every(size => size > 0));
+              const name = page.locator(card + ' .catalog-name').first();
+              await name.evaluate(() => document.fonts.ready.then(() => true));
+              const productFonts = await renderedFonts(session, card + ' .catalog-name span');
+              await activate('#btnShare');
+              const box = await page.locator('#qrBox svg').boundingBox();
+              assert(box?.width > 50);
+              assert.match(await page.locator('#shareUrlInput').inputValue(), /\/2027\/#p=\d+$/);
+              assert.deepEqual(problems, []);
+              console.log('CATALOG_BROWSER ' + JSON.stringify({
+                url, viewport, cover, coverFonts, productFonts, productImage: dimensions,
+                nextPage: 2, searchPage: Number(target), qrWidth: box.width,
+              }));
+            } finally {
+              await context.close();
+            }
+          }
+
+          async function main() {
+            const browser = await chromium.launch({ channel: 'chrome' });
+            try {
+              await check(browser, false);
+              await check(browser, true);
+            } finally {
+              await browser.close();
+            }
+          }
+
+          main().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
