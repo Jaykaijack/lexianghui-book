@@ -2,7 +2,7 @@
 
 [打开画册](https://book.lexianghui.com.cn/)
 
-这里保存客户可见的公开成品。GitHub Pages 从 `main` 分支根目录发布，画册入口为 `2027/index.html`。
+这里保存客户可见的公开成品。GitHub Pages 从 `main` 分支根目录发布，正式入口是根目录 `index.html`（直接显示画册），旧 `/2027/` 继续可访问，两者共用同一批资源。
 
 ## 当前版本
 
@@ -13,5 +13,5 @@
 ## 更新画册
 
 1. 从最新 `main` 开始。若在另一台电脑构建，先核对封面贺词、品牌标志及「巴比」系列名称，再比对新旧商品 ID、规格与零售价。
-2. 将完整 `dist/` 同步到本仓库的 `2027/`，保留根目录的 `CNAME` 与 `.nojekyll`。
+2. 将完整 `dist/` 同步到本仓库的 `2027/`，保留根目录的 `CNAME` 与 `.nojekyll`。内页 canonical 指向正式根地址，然后运行 `python scripts/sync-root.py` 同步根入口。
 3. 在 [Actions](https://github.com/Jaykaijack/lexianghui-book/actions) 确认 Pages 发布成功。用无痕窗口打开正式地址，在手机视口检查封面、目录、翻页、商品图与字体。
