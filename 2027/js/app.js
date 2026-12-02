@@ -1,0 +1,1266 @@
+/* 乐享惠 2027 新年电子画册阅读器 */
+(function (global) {
+  'use strict';
+
+  var PAGE_RATIO = 825 / 604;
+  var HYDRATE_WINDOW = 6;
+  var SEARCH_BATCH_SIZE = 80;
+
+  var CATEGORY_THEME = {
+    坚果礼盒: 'theme-crimson',
+    零食礼包: 'theme-crimson',
+    饼干糕点: 'theme-champagne',
+    咖啡饮品: 'theme-champagne',
+    杂粮干货: 'theme-jade',
+    米油调味: 'theme-jade',
+    牛肉牛排: 'theme-obsidian',
+    羊肉生鲜: 'theme-obsidian',
+    生鲜猪肉: 'theme-navy',
+    海鲜礼盒: 'theme-navy',
+    家禽生鲜: 'theme-navy',
+    混合生鲜: 'theme-navy',
+    预制菜: 'theme-navy',
+    早餐速食: 'theme-navy'
+  };
+
+  var CATEGORY_ILLUSTRATION = {
+    坚果礼盒: 'nuts', 零食礼包: 'snacks',
+    饼干糕点: 'pastry', 咖啡饮品: 'tea',
+    杂粮干货: 'grain', 米油调味: 'oil',
+    牛肉牛排: 'pasture', 羊肉生鲜: 'sheep', 生鲜猪肉: 'farm', 家禽生鲜: 'poultry',
+    海鲜礼盒: 'sea', 混合生鲜: 'harvest',
+    预制菜: 'banquet', 早餐速食: 'breakfast'
+  };
+
+  var state = {
+    catalog: null,
+    pages: [],
+    pageNodes: [],
+    indexedProducts: [],
+    hydrated: new Set(),
+    pageFlip: null,
+    currentPageIndex: 0,
+    totalPages: 0,
+    isMobile: false,
+    zoomLevels: [1, 1.35, 1.75],
+    zoomIndex: 0,
+    panX: 0,
+    panY: 0,
+    autoTimer: null,
+    tocFilter: 'all',
+    searchRange: 'all',
+    searchQuery: '',
+    resizeTimer: null
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatPriceParts(val) {
+    if (val === null || val === undefined) return { text: '详询', intPart: '', decPart: '' };
+    var num = Number(val);
+    if (!isFinite(num) || num <= 0) return { text: '详询', intPart: '', decPart: '' };
+    var fixed = Number.isInteger(num) ? num + '.0' : num.toFixed(1);
+    var seg = fixed.split('.');
+    return { text: Number.isInteger(num) ? String(num) : fixed, intPart: seg[0], decPart: '.' + seg[1] };
+  }
+
+  function formatTwoDigit(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  /* ======================== 智能出版级分页 & 明细对齐解析 ======================== */
+  function chunkProductsForPrint(products) {
+    var n = products.length;
+    if (n === 0) return [[]];
+    if (n <= 7) return [products];
+    if (n === 8) return [products.slice(0, 4), products.slice(4, 8)];
+    if (n === 10) return [products.slice(0, 5), products.slice(5, 10)];
+    if (n === 13) return [products.slice(0, 7), products.slice(7, 13)];
+    if (n === 14) return [products.slice(0, 7), products.slice(7, 14)];
+
+    var chunks = [];
+    var idx = 0;
+    while (idx < n) {
+      var remain = n - idx;
+      if (remain === 7) {
+        chunks.push(products.slice(idx, idx + 7));
+        break;
+      }
+      if (remain === 8) {
+        chunks.push(products.slice(idx, idx + 4));
+        chunks.push(products.slice(idx + 4, idx + 8));
+        break;
+      }
+      chunks.push(products.slice(idx, idx + 6));
+      idx += 6;
+    }
+    return chunks;
+  }
+
+  function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function parseSpecPair(rawItem, brand) {
+    var s = String(rawItem || '').trim();
+    if (!s) return { name: '', weight: '' };
+
+    // Remove redundant brand prefix at display time (preserve fact intact)
+    if (brand) {
+      var cleanBrand = brand.replace(/\s+/g, '').trim();
+      var bracketRe = new RegExp('^[【\\[]?' + escapeRegex(brand.trim()) + '[】\\]~·\\s]*', 'i');
+      var stripped = s.replace(bracketRe, '').trim();
+      if (!stripped && cleanBrand && cleanBrand !== brand.trim()) {
+        stripped = s.replace(new RegExp('^[【\\[]?' + escapeRegex(cleanBrand) + '[】\\]~·\\s]*', 'i'), '').trim();
+      }
+      if (stripped.length >= 2) s = stripped;
+    }
+    // Strip internal batch suffixes like -JX
+    s = s.replace(/[-_](?:JX|jx)$/g, '').trim();
+
+    // Split trailing weight / unit expression
+    var m = s.match(/^(.*?)[\s·]*((?:约)?\d+(?:\.\d+)?\s*(?:g|kg|ml|L|克|毫升|升|袋|盒|瓶|罐|包|枚|个|片|份|支|块|只|条)(?:\s*[*×x]\s*\d+[袋盒瓶罐包枚个片份支块只条g]?)?(?:[（(][^）)]*[）)])?)$/i);
+    if (m && m[1].trim().length >= 2) {
+      return { name: m[1].trim(), weight: m[2].replace(/\s+/g, '') };
+    }
+    return { name: s, weight: '' };
+  }
+
+  function previewContents(product, limit) {
+    var items = product.contentsList || [];
+    var rows = [];
+    for (var i = 0; i < items.length && rows.length < limit;) {
+      var first = i;
+      var item = items[i++];
+      if (/^\s*【每袋内配明细[：:]\s*$/.test(item)) {
+        var closing = i;
+        while (closing < items.length && !/[【】]/.test(items[closing])) closing++;
+        if (closing < items.length && /^[^【】]*】\s*$/.test(items[closing])) {
+          i = closing + 1;
+          continue;
+        }
+      }
+      while (i < items.length && items[i] === item) i++;
+      var quantity = i - first;
+      var row = parseSpecPair(item, product.brand);
+      if (quantity > 1) {
+        var count = /[×*＊✕xｘ]\s*\d/i.test(item) ? '共' + quantity + '组' : '×' + quantity;
+        row.weight = [row.weight, count].filter(Boolean).join(' ');
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  /* ======================== 1. 构建画册页面序列 ======================== */
+  function buildPagesModel(catalog) {
+    var pages = [];
+    var indexedProducts = [];
+
+    pages.push({ type: 'cover', pageNum: 1 });
+    pages.push({ type: 'toc', pageNum: 2, section: 'ambient', title: '目录' });
+    pages.push({ type: 'toc', pageNum: 3, section: 'fresh', title: '目录' });
+
+    var curPageNum = 4;
+    var seriesList = catalog.series || [];
+
+    var categoriesOrder = [];
+    var catMap = {};
+    for (var i = 0; i < seriesList.length; i++) {
+      var s = seriesList[i];
+      if (!catMap[s.category]) {
+        catMap[s.category] = { category: s.category, section: s.section, sectionTitle: s.sectionTitle, series: [] };
+        categoriesOrder.push(catMap[s.category]);
+      }
+      catMap[s.category].series.push(s);
+    }
+
+    for (var c = 0; c < categoriesOrder.length; c++) {
+      var grp = categoriesOrder[c];
+      var theme = CATEGORY_THEME[grp.category] || 'theme-crimson';
+
+      pages.push({
+        type: 'hero',
+        pageNum: curPageNum,
+        category: grp.category,
+        section: grp.section,
+        theme: theme,
+        featuredSeries: grp.series[0],
+        seriesCount: grp.series.length,
+        productCount: grp.series.reduce(function (total, series) { return total + series.products.length; }, 0)
+      });
+      curPageNum++;
+
+      for (var k = 0; k < grp.series.length; k++) {
+        var ser = grp.series[k];
+        var products = ser.products || [];
+        ser.startPage = curPageNum;
+
+        var chunks = chunkProductsForPrint(products);
+        for (var ch = 0; ch < chunks.length; ch++) {
+          var slice = chunks[ch];
+          pages.push({
+            type: 'products',
+            pageNum: curPageNum,
+            series: ser,
+            theme: theme,
+            partIndex: ch + 1,
+            partTotal: chunks.length,
+            products: slice
+          });
+
+          for (var pIdx = 0; pIdx < slice.length; pIdx++) {
+            var p = slice[pIdx];
+            indexedProducts.push({
+              product: p,
+              pageNum: curPageNum,
+              searchText: [
+                p.brand,
+                p.category,
+                p.seriesName,
+                p.name,
+                p.spec,
+                p.contents,
+                p.storage,
+                p.delivery
+              ]
+                .join(' ')
+                .toLowerCase()
+            });
+          }
+          curPageNum++;
+        }
+      }
+    }
+
+    if ((pages.length + 1) % 2 !== 0) {
+      pages.push({ type: 'service', pageNum: curPageNum });
+      curPageNum++;
+    }
+
+    pages.push({ type: 'back', pageNum: curPageNum });
+
+    return {
+      pages: pages,
+      indexedProducts: indexedProducts
+    };
+  }
+
+  /* ======================== 2. 商业画册页面渲染器 ======================== */
+  function renderCoverHtml() {
+    var meta = state.catalog.meta;
+    return (
+      '<div class="book-cover book-cover-front">' +
+      '  <div class="book-cover-masthead">丁未羊年</div>' +
+      '  <div class="book-cover-title-block">' +
+      '    <h1 class="book-cover-title">乐享惠 <span>2027</span> 新年画册</h1>' +
+      '    <p class="book-cover-summary">' + escapeHtml(meta.seriesCount) + ' 个系列 · ' + escapeHtml(meta.productCount) + ' 款年礼</p>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function renderBackCoverHtml() {
+    return (
+      '<div class="book-cover book-cover-back">' +
+      '  <div class="book-cover-imprint">' +
+      '    <p>乐享惠</p> <span>2027 新年画册</span>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function renderTocPageHtml(pageObj) {
+    var isFresh = pageObj.section === 'fresh';
+    var series = (state.catalog.series || []).filter(function (s) {
+      return s.section === pageObj.section;
+    });
+    var groups = [];
+    var groupMap = {};
+    for (var i = 0; i < series.length; i++) {
+      var s = series[i];
+      if (!groupMap[s.category]) {
+        groupMap[s.category] = { category: s.category, items: [] };
+        groups.push(groupMap[s.category]);
+      }
+      groupMap[s.category].items.push(s);
+    }
+
+    var html = '<div class="book-index' + (isFresh ? ' book-index-fresh' : '') + '">';
+    html += '<div class="book-index-illustration">';
+    html += '  <h2 class="book-index-title">目录</h2>';
+    html += '</div>';
+    html += '<div class="book-index-paper">';
+    html += '  <div class="book-index-section"><h3>' + (isFresh ? '下篇 · 鲜味家宴' : '上篇 · 甄选年礼') + '</h3>';
+    html += '  <span>' + groups.length + ' 个品类 · ' + series.length + ' 个系列</span></div>';
+    html += '  <div class="book-index-scroll"><div class="book-index-columns">';
+    for (var g = 0; g < groups.length; g++) {
+      var grp = groups[g];
+      html += '<section class="book-index-group"><h4>' + escapeHtml(grp.category) + '</h4>';
+      for (var k = 0; k < grp.items.length; k++) {
+        var it = grp.items[k];
+        html +=
+          '<button type="button" class="toc-entry book-index-entry" data-jump-page="' + it.startPage + '"' +
+          ' aria-label="' + escapeHtml(it.title) + '，第 ' + it.startPage + ' 页">' +
+          '  <span>' + escapeHtml(it.title) + '</span>' +
+          '  <span class="book-index-leader" aria-hidden="true"></span>' +
+          '  <span class="book-index-folio">' + formatTwoDigit(it.startPage) + '</span>' +
+          '</button>';
+      }
+      html += '</section>';
+    }
+    html += '</div></div>';
+    html += '<div class="book-index-footer"><span>乐享惠 · 2027</span><span>' + formatTwoDigit(pageObj.pageNum) + '</span></div>';
+    html += '</div></div>';
+    return html;
+  }
+
+  function renderHeroOpenerHtml(pageObj) {
+    var series = pageObj.featuredSeries;
+    var section = pageObj.section === 'fresh' ? '下篇 · 鲜味家宴' : '上篇 · 甄选年礼';
+    return '<section class="chapter-page chapter-' + escapeHtml(pageObj.theme) + '">' +
+      '<div class="chapter-copy"><p>' + section + '</p><h2>' + escapeHtml(pageObj.category) + '</h2>' +
+      '<div class="chapter-range">' + pageObj.seriesCount + ' 个系列 · ' + pageObj.productCount + ' 款年礼</div></div>' +
+      '<div class="chapter-footer"><button type="button" class="chapter-link" data-jump-page="' + series.startPage + '">' +
+      (pageObj.seriesCount === 1 ? escapeHtml(series.title) : '翻阅本章') + ' <span aria-hidden="true">→</span></button>' +
+      '<span class="chapter-folio">' + formatTwoDigit(pageObj.pageNum) + '</span></div></section>';
+  }
+
+  function placeholderGiftSvg() {
+    return (
+      '<div class="card-img-placeholder">' +
+      '  <svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6">' +
+      '    <rect x="8" y="18" width="32" height="22" rx="3"/>' +
+      '    <path d="M6 18h36v-5H6z"/><path d="M24 13v27"/>' +
+      '    <path d="M24 13c-4-6-11-5-10 0 1 3 6 0 10 0z"/><path d="M24 13c4-6 11-5 10 0-1 3-6 0-10 0z"/>' +
+      '  </svg>' +
+      '  <span>实物图待补</span>' +
+      '</div>'
+    );
+  }
+
+  var measurePattern = /(约\s*)?(\d+(?:\.\d+)?)\s*(千克|公斤|毫升|kg|ml|克|升|g|l)(?:\s*[*×x]\s*(\d+)([袋盒瓶罐包])?)?/i;
+
+  function measureKey(match) {
+    var unit = match[3].toLowerCase();
+    var volume = /^(?:ml|毫升|l|升)$/.test(unit);
+    var factor = /^(?:kg|千克|公斤|l|升)$/.test(unit) ? 1000 : 1;
+    return [Boolean(match[1]), volume, Number(match[2]) * factor, Number(match[4] || 1)].join('|');
+  }
+
+  function displayProduct(product, seriesBrand) {
+    var name = product.name;
+    if (seriesBrand && (product.brand === seriesBrand || String(product.brand).split(/[（(]/)[0].trim() === seriesBrand)) {
+      var prefix = new RegExp('^[【\\[]?' + escapeRegex(seriesBrand) + '[】\\]\\s·–—-]*', 'i');
+      var shortName = name.replace(prefix, '').trim();
+      if (shortName.length >= 2) name = shortName;
+    }
+    var spec = String(product.spec || '').trim();
+    var original = { name: name, spec: spec };
+    if (!spec) return original;
+
+    // A bare number gets its unit only from an unambiguous measurement in the public product name.
+    if (/^\d+(?:\.\d+)?$/.test(spec)) {
+      var measures = Array.from(name.matchAll(new RegExp(measurePattern.source, 'gi')));
+      if (measures.length !== 1 || measures[0][2] !== spec || measures[0][4]) return original;
+      spec = measures[0][0];
+    }
+    var specMeasure = spec.match(measurePattern);
+    if (!specMeasure || specMeasure.index !== 0) return original;
+    var extra = spec.slice(specMeasure[0].length).trim();
+    if (extra && !/^(?:[/／][袋盒瓶罐桶]|[（(][^()（）]+[)）])$/.test(extra)) return original;
+    var key = measureKey(specMeasure);
+    var titleMeasure = new RegExp('([（(]?)(' + measurePattern.source + ')([)）]?)([/／][袋盒瓶罐桶])?', 'gi');
+    var cleaned = name.replace(titleMeasure, function (token, open, amount, approx, value, unit, count, pack, close, per, offset) {
+      if (measureKey(amount.match(measurePattern)) !== key) return token;
+      if (/[+＋×*]\s*$/.test(name.slice(0, offset)) || /^\s*[+＋×*]/.test(name.slice(offset + token.length))) return token;
+      if (/[a-z]/i.test(name.charAt(offset + token.length))) return token;
+      if (pack && specMeasure[5] && pack !== specMeasure[5]) return token;
+      if (per && extra && per !== extra) return token;
+      if (pack && !specMeasure[5] || per && !extra) spec = (pack ? amount : specMeasure[0]) + (per || extra);
+      if (open && close) return ' ';
+      return (open || '') + ' ' + (close || '');
+    });
+    if (cleaned === name) return original;
+    if (extra && /^[（(]/.test(extra) && cleaned.trimEnd().endsWith(extra)) cleaned = cleaned.trimEnd().slice(0, -extra.length);
+    cleaned = cleaned.replace(/\s+([）)】])/g, '$1').replace(/\s+[.—–-]+(?=\S)/g, ' ');
+    cleaned = cleaned.replace(/^[\s·—–-]+|[\s·—–-]+$/g, '').replace(/\s+/g, ' ');
+    if (cleaned.length < 2) return original;
+    return { name: cleaned, spec: spec };
+  }
+
+  // Source-image fingerprints keep an approved crop tied to the exact photograph reviewed.
+  var croppedThumbnails = new Set([
+    'f0016f49ae', 'c6f8db60a2', '5fb78bf9b2', '0f13a26528', '713f2cffe7', '42f54c9e76',
+    'faf44fa2af', '91f2696ae1', 'a41e0ad9df', '933fa42681', 'd18e6710b4', '1ec44aa843',
+    '42b88ab5c9', 'ddfac42c5f', '9003f83c23', 'a700e486a0', '17733ade7b', '02354cdb6f',
+    'aafbb6baac', 'e772858a69', '52dab8edd4', '6cd2f9435b', '11340e9dad', '16d30cc991',
+    'db112e5536', 'b8a52bafae', '8a58280dc5', 'bfb598b783', '2cc91011f8', '0f98c7b898'
+  ]);
+  var framedThumbnails = new Set([
+    '1aff74b0c2', 'aa5f97272f', '095aa5d1f3', 'f4d0ef86e8', '5997112d4a', 'c20c75b417',
+    '7d54f69f14', '85f048d158', '5aca1d8cfe', 'd72b8bda68', 'a8dc37bf76', 'c704706ddf',
+    'b072e7e5c1', 'a30fa17ae0', '207ce26bfc'
+  ]);
+
+  function imageFingerprint(path) {
+    return path.slice(path.lastIndexOf('/') + 1).replace(/\.webp$/, '');
+  }
+
+  function productThumbnail(product) {
+    if (!product || !product.image) return '';
+    var key = imageFingerprint(product.image);
+    return croppedThumbnails.has(key) ? 'assets/art/product-thumbs/' + key + '.webp' : product.image;
+  }
+
+  function productImageClass(product) {
+    var key = imageFingerprint(product.image || '');
+    if (croppedThumbnails.has(key)) return 'is-cropped-photo';
+    if (/^(清美|皇家小虎)/.test(product.brand) || framedThumbnails.has(key)) {
+      return 'is-source-frame';
+    }
+    return product.imgMode === 'cutout' ? 'is-cutout' : 'is-photo';
+  }
+
+  function renderProductsPageHtml(pageObj) {
+    var series = pageObj.series;
+    var count = pageObj.products.length;
+    var brand = series.brand || '';
+    var subject = series.title || brand || series.category;
+    var imprints = [series.category];
+    if (brand && !subject.includes(brand)) imprints.push(brand);
+
+    var html = '<div class="catalog-sheet ' + escapeHtml(pageObj.theme) + '">';
+    html += '<header class="catalog-heading"><div class="catalog-heading-copy">';
+    html += '<p class="catalog-imprint">' + escapeHtml(imprints.join(' · ')) + '</p>';
+    html += '<h3 class="catalog-series-name">' + escapeHtml(subject) + '</h3></div>';
+    if (pageObj.partTotal > 1) {
+      html += '<span class="catalog-part">' + pageObj.partIndex + ' / ' + pageObj.partTotal + '</span>';
+    }
+    html += '</header><div class="catalog-grid layout-' + count + '">';
+
+    pageObj.products.forEach(function (product, index) {
+      var wide = count === 2 || (count === 3 && index === 0) || (count === 5 && index === 4) || (count === 7 && index === 6);
+      var price = formatPriceParts(product.retailPrice);
+      var thumbnail = productThumbnail(product);
+      var display = displayProduct(product, brand);
+      var specs = previewContents(product, count <= 4 ? 6 : 4);
+
+      html += '<article class="editorial-item catalog-product' + (wide ? ' is-wide' : '') + '" data-sku-id="' + escapeHtml(product.id) + '">';
+      html += '<div class="catalog-image ' + productImageClass(product) + '">';
+      html += thumbnail
+        ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '" decoding="async" draggable="false">'
+        : placeholderGiftSvg();
+      html += '</div><div class="catalog-product-copy">';
+      html += '<button type="button" class="catalog-name" title="' + escapeHtml(display.name) + '" aria-label="查看' + escapeHtml(display.name) + '详情"><span>' + escapeHtml(display.name) + '</span></button>';
+
+      if (specs.length) {
+        html += '<ul class="catalog-specs">';
+        specs.forEach(function (row) {
+          html += '<li title="' + escapeHtml([row.name, row.weight].filter(Boolean).join(' ')) + '"><span>' + escapeHtml(row.name) + '</span>';
+          if (row.weight) html += '<span class="catalog-spec-weight">' + escapeHtml(row.weight) + '</span>';
+          html += '</li>';
+        });
+        html += '</ul>';
+      }
+
+      html += '<div class="catalog-price-row">';
+      if (display.spec) html += '<span class="catalog-net" title="' + escapeHtml(display.spec) + '">' + escapeHtml(display.spec) + '</span>';
+      if (price.intPart) {
+        html += '<span class="catalog-price"><span class="catalog-price-unit">¥</span>' + price.text + '</span>';
+      } else {
+        html += '<span class="catalog-price catalog-price-inquiry">详询客服</span>';
+      }
+      html += '</div></div></article>';
+    });
+
+    html += '</div><footer class="catalog-folio"><span>参考零售价 · 点商品查看完整清单</span><span>' + formatTwoDigit(pageObj.pageNum) + '</span></footer></div>';
+    return html;
+  }
+
+  function renderServicePageHtml(pageObj) {
+    return (
+      '<div class="service-page">' +
+      '  <div class="service-head">' +
+      '    <h2>企采礼赠 · 选品指引</h2>' +
+      '    <p>全册汇总常温年礼与冷链生鲜两大篇章，支持目录跳页、单品搜寻与预算快选</p>' +
+      '  </div>' +
+      '  <div class="service-cards">' +
+      '    <div class="service-item"><h3>一、上篇 · 甄选年礼</h3><p>从坚果礼盒、糕点和咖啡，到杂粮、食用油与调味品，可按受赠人的口味和预算挑选。</p></div>' +
+      '    <div class="service-item"><h3>二、下篇 · 鲜味家宴专场</h3><p>精选原切牛排、草原羊肉、品牌猪肉、海鲜大礼包、崇明家禽与预制早餐套餐，提供冷链储存与配送指引。</p></div>' +
+      '    <div class="service-item"><h3>三、点击商品看完整清单</h3><p>点开商品，可查看已提供的实物图、规格与套餐明细。底部搜索支持按关键词或预算筛选。</p></div>' +
+      '    <div class="service-item"><h3>四、市场参考价与企采对接</h3><p>册内标注价格为市场参考零售价，具体企采团购方案、提货礼券与区域物流安排请联系专属客服确认。</p></div>' +
+      '  </div>' +
+      '  <div class="editorial-footer"><span>乐享惠 · 2027</span><span>' + formatTwoDigit(pageObj.pageNum) + '</span></div>' +
+      '</div>'
+    );
+  }
+
+  function renderPageContent(pageObj) {
+    if (pageObj.type === 'cover') return renderCoverHtml();
+    if (pageObj.type === 'back') return renderBackCoverHtml();
+    if (pageObj.type === 'toc') return renderTocPageHtml(pageObj);
+    if (pageObj.type === 'hero') return renderHeroOpenerHtml(pageObj);
+    if (pageObj.type === 'service') return renderServicePageHtml(pageObj);
+    return renderProductsPageHtml(pageObj);
+  }
+
+  function hydrateWindow(centerIdx) {
+    if (!state.pageNodes || state.pageNodes.length === 0) return;
+    var start = Math.max(0, centerIdx - HYDRATE_WINDOW);
+    var end = Math.min(state.pages.length - 1, centerIdx + HYDRATE_WINDOW);
+    for (var i = start; i <= end; i++) {
+      if (state.hydrated.has(i)) continue;
+      var node = state.pageNodes[i];
+      if (!node) continue;
+      node.innerHTML = '<div class="page-surface">' + renderPageContent(state.pages[i]) + '</div>';
+      state.hydrated.add(i);
+    }
+  }
+
+  /* ======================== 3. 初始化 StPageFlip ======================== */
+  function computePageDimensions() {
+    var stage = el('bookStage');
+    var style = getComputedStyle(stage);
+    var vw = stage.clientWidth;
+    var isMobile = vw < 960;
+    var availableWidth = vw - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    var availableHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    var singleWidth = Math.min(availableWidth, 604);
+    var pageRatio = isMobile ? Math.max(PAGE_RATIO, Math.min(1.7, availableHeight / singleWidth)) : PAGE_RATIO;
+    var pageWidth = Math.max(120, Math.floor(Math.min(availableWidth / (isMobile ? 1 : 2), availableHeight / pageRatio, 604)));
+    return { width: pageWidth, height: Math.round(pageWidth * pageRatio), isMobile: isMobile };
+  }
+
+  function initFlipbook(targetPageIndex) {
+    if (state.pageFlip) {
+      try {
+        state.pageFlip.destroy();
+      } catch (e) {}
+      state.pageFlip = null;
+    }
+
+    var frame = el('bookFrame');
+    var root = el('flipbookRoot');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'flipbookRoot';
+      root.className = 'flipbook-root';
+      root.setAttribute('aria-live', 'polite');
+      frame.innerHTML = '';
+      frame.appendChild(root);
+    }
+
+    var dims = computePageDimensions();
+    state.isMobile = dims.isMobile;
+    frame.style.setProperty('--leaf-half', (dims.width / 2) + 'px');
+    state.hydrated.clear();
+    state.pageNodes = [];
+    root.innerHTML = '';
+
+    for (var i = 0; i < state.pages.length; i++) {
+      var pageObj = state.pages[i];
+      var div = document.createElement('div');
+      div.className = 'page';
+      if (pageObj.type === 'hero' || pageObj.type === 'products') {
+        var category = pageObj.type === 'hero' ? pageObj.category : pageObj.series.category;
+        div.dataset.illustration = CATEGORY_ILLUSTRATION[category] || 'nuts';
+      }
+      if (pageObj.type === 'products') {
+        var leftLeaf = pageObj.pageNum % 2 === 0;
+        var facing = state.pages[i + (leftLeaf ? 1 : -1)];
+        if (facing && facing.type === 'products' && facing.series === pageObj.series) {
+          div.classList.add(leftLeaf ? 'series-left' : 'series-right');
+        }
+      }
+      var isHard = pageObj.type === 'cover' || pageObj.type === 'back';
+      div.setAttribute('data-density', isHard ? 'hard' : 'soft');
+      div.setAttribute('data-page-num', String(pageObj.pageNum));
+      div.innerHTML = '<div class="page-skeleton">第 ' + pageObj.pageNum + ' 页</div>';
+      root.appendChild(div);
+      state.pageNodes.push(div);
+    }
+
+    hydrateWindow(targetPageIndex || 0);
+
+    var pf = new global.St.PageFlip(root, {
+      width: dims.width,
+      height: dims.height,
+      size: 'fixed',
+      minWidth: 240,
+      maxWidth: 660,
+      minHeight: 330,
+      maxHeight: 900,
+      showCover: true,
+      usePortrait: dims.isMobile,
+      maxShadowOpacity: 0.45,
+      flippingTime: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 150 : 560,
+      mobileScrollSupport: false,
+      clickEventForward: false,
+      swipeDistance: 35,
+      showPageCorners: true
+    });
+
+    pf.loadFromHTML(root.querySelectorAll('.page'));
+    pf.on('flip', function (e) {
+      state.currentPageIndex = e.data;
+      hydrateWindow(e.data);
+      syncPageControls();
+      if (global.FlipSound) global.FlipSound.playFlip();
+    });
+
+    if (targetPageIndex > 0 && targetPageIndex < state.pages.length) {
+      pf.turnToPage(targetPageIndex);
+      state.currentPageIndex = targetPageIndex;
+    } else {
+      state.currentPageIndex = 0;
+    }
+
+    state.pageFlip = pf;
+    syncPageControls();
+  }
+
+  function closeAllOverlays() {
+    el('detailModal').hidden = true;
+    el('searchModal').hidden = true;
+    el('shareModal').hidden = true;
+    el('tocDrawer').hidden = true;
+    el('tocBackdrop').hidden = true;
+  }
+
+  function goToPageNumber(pageNum, highlightSkuId) {
+    var idx = Math.max(0, Math.min(state.pages.length - 1, pageNum - 1));
+    hydrateWindow(idx);
+    if (state.pageFlip) {
+      state.pageFlip.turnToPage(idx);
+      var actual = typeof state.pageFlip.getCurrentPageIndex === 'function' ? state.pageFlip.getCurrentPageIndex() : idx;
+      hydrateWindow(actual);
+      state.currentPageIndex = actual;
+    } else {
+      state.currentPageIndex = idx;
+    }
+    syncPageControls();
+    if (highlightSkuId) {
+      setTimeout(function () {
+        var card = document.querySelector('.editorial-item[data-sku-id="' + highlightSkuId + '"]');
+        if (card) {
+          card.classList.add('is-highlighted');
+          setTimeout(function () {
+            card.classList.remove('is-highlighted');
+          }, 2200);
+        }
+      }, 120);
+    }
+  }
+
+  function syncPageControls() {
+    var cur = state.currentPageIndex + 1;
+    var total = state.totalPages;
+    el('pageJumpInput').value = String(cur);
+    el('pageTotalLabel').textContent = '/ ' + total;
+    var slider = el('pageSlider');
+    slider.max = String(total);
+    slider.value = String(cur);
+    slider.style.setProperty('--page-progress', (100 * (cur - 1) / Math.max(1, total - 1)) + '%');
+    el('btnSidePrev').disabled = el('btnPrevPage').disabled = el('btnFirstPage').disabled = cur <= 1;
+    el('btnSideNext').disabled = el('btnNextPage').disabled = el('btnLastPage').disabled = cur >= total;
+    var frame = el('bookFrame');
+    if (frame) {
+      frame.classList.toggle('is-front-cover', !state.isMobile && cur === 1);
+      frame.classList.toggle('is-back-cover', !state.isMobile && cur === total);
+      frame.classList.toggle('is-spread', !state.isMobile && cur > 1 && cur < total);
+    }
+    if (history && history.replaceState) {
+      history.replaceState(null, '', '#p=' + cur);
+    }
+    updateThumbHighlight(cur);
+  }
+
+  /* ======================== 4. 目录抽屉 & 缩略图条 ======================== */
+  function renderTocDrawer() {
+    var body = el('tocDrawerBody');
+    var series = (state.catalog.series || []).filter(function (s) {
+      return state.tocFilter === 'all' || s.section === state.tocFilter;
+    });
+
+    var groups = [];
+    var gMap = {};
+    for (var i = 0; i < series.length; i++) {
+      var s = series[i];
+      var key = s.section + '::' + s.category;
+      if (!gMap[key]) {
+        gMap[key] = { section: s.section, category: s.category, items: [] };
+        groups.push(gMap[key]);
+      }
+      gMap[key].items.push(s);
+    }
+
+    var html = '';
+    for (var g = 0; g < groups.length; g++) {
+      var grp = groups[g];
+      var isFresh = grp.section === 'fresh';
+      html += '<div class="drawer-cat">';
+      html += '<div class="drawer-cat-head' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(grp.category) + '</div>';
+      for (var k = 0; k < grp.items.length; k++) {
+        var it = grp.items[k];
+        html +=
+          '<button type="button" class="drawer-series-btn" data-jump-page="' + it.startPage + '">' +
+          '  <span>' + escapeHtml(it.title) + ' (' + it.products.length + '款)</span>' +
+          '  <span class="drawer-series-meta">P.' + it.startPage + '</span>' +
+          '</button>';
+      }
+      html += '</div>';
+    }
+    body.innerHTML = html;
+  }
+
+  function renderThumbStrip() {
+    var wrap = el('thumbStripScroll');
+    var html = '';
+    for (var i = 0; i < state.pages.length; i++) {
+      var p = state.pages[i];
+      var title = '封面';
+      var sub = state.catalog.meta.title;
+      var preview = 'assets/art/ram-jacket.webp';
+      if (p.type === 'toc') {
+        title = p.section === 'ambient' ? '上篇目录' : '下篇目录';
+        sub = '按品类查找系列';
+        preview = 'assets/art/band-nuts.webp';
+      } else if (p.type === 'hero') {
+        title = p.category;
+        sub = '品类扉页';
+        preview = 'assets/art/plate-' + (CATEGORY_ILLUSTRATION[p.category] || 'nuts') + '.webp';
+      } else if (p.type === 'products') {
+        title = p.series.title;
+        sub = p.series.category;
+        preview = productThumbnail(p.products.find(function (product) { return product.image; }));
+      } else if (p.type === 'service') {
+        title = '选品指引';
+        sub = '企采说明';
+        preview = 'assets/art/band-nuts.webp';
+      } else if (p.type === 'back') {
+        title = '封底';
+        sub = '乐享惠';
+        preview = 'assets/art/plate-nuts.webp';
+      }
+      html +=
+        '<button type="button" class="thumb-item" data-jump-page="' + p.pageNum + '">' +
+        '  <span class="thumb-preview thumb-preview-' + p.type + '" aria-hidden="true">' +
+        (preview ? '<img src="' + escapeHtml(preview) + '" alt="" loading="lazy" decoding="async">' : '') + '</span>' +
+        '  <span class="thumb-item-num">P.' + p.pageNum + '</span>' +
+        '  <span class="thumb-item-title">' + escapeHtml(title) + '</span>' +
+        '  <span class="thumb-item-sub">' + escapeHtml(sub) + '</span>' +
+        '</button>';
+    }
+    wrap.innerHTML = html;
+    updateThumbHighlight(state.currentPageIndex + 1);
+  }
+
+  function updateThumbHighlight(curPage) {
+    var items = el('thumbStripScroll').children;
+    for (var i = 0; i < items.length; i++) {
+      var pNum = Number(items[i].getAttribute('data-jump-page'));
+      var active = pNum === curPage || (!state.isMobile && curPage > 1 && pNum === curPage + 1);
+      items[i].classList.toggle('active', active);
+      if (pNum === curPage) items[i].setAttribute('aria-current', 'page');
+      else items[i].removeAttribute('aria-current');
+    }
+  }
+
+  /* ======================== 5. 商品详情弹窗 ======================== */
+  function openProductDetail(skuId) {
+    var found = null;
+    for (var i = 0; i < state.indexedProducts.length; i++) {
+      if (state.indexedProducts[i].product.id === skuId) {
+        found = state.indexedProducts[i];
+        break;
+      }
+    }
+    if (!found) return;
+    var p = found.product;
+    var display = displayProduct(p);
+    var isFresh = p.section === 'fresh';
+    var pr = formatPriceParts(p.retailPrice);
+
+    var contentsHtml = '';
+    if (p.contentsList && p.contentsList.length > 0) {
+      contentsHtml = '<ul class="detail-contents-list">';
+      for (var j = 0; j < p.contentsList.length; j++) {
+        contentsHtml += '<li>' + escapeHtml(p.contentsList[j]) + '</li>';
+      }
+      contentsHtml += '</ul>';
+    } else {
+      contentsHtml = '<p class="detail-empty-note">套餐明细请参考主图或详询客服确认最新配置。</p>';
+    }
+
+    var imgHtml = p.image
+      ? '<img src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.name) + '">'
+      : placeholderGiftSvg();
+
+    el('detailContent').innerHTML =
+      '<div class="detail-visual">' + imgHtml + '</div>' +
+      '<div class="detail-info">' +
+      '  <div class="detail-badges">' +
+      '    <span class="detail-badge' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(p.category) + '</span>' +
+      '    <span class="detail-badge' + (isFresh ? ' is-fresh' : '') + '">' + escapeHtml(p.brand) + '</span>' +
+      (isFresh ? '<span class="detail-badge is-fresh">冷链生鲜</span>' : '') +
+      '  </div>' +
+      '  <h2 id="detailTitle" class="detail-title">' + escapeHtml(display.name) + '</h2>' +
+      '  <div class="detail-price-box">' +
+      '    <span>市场参考零售价</span>' +
+      '    <strong class="detail-price-num">' + (pr.intPart ? '¥' + pr.text : '详询客服') + '</strong>' +
+      '  </div>' +
+      '  <div class="detail-specs">' +
+      '    <div class="detail-spec-item"><span>规格 / 净含量</span><strong>' + escapeHtml(display.spec || '详询客服') + '</strong></div>' +
+      '    <div class="detail-spec-item"><span>保质期</span><strong>' + escapeHtml(p.shelfLife || '详询客服') + '</strong></div>' +
+      '    <div class="detail-spec-item"><span>储存条件</span><strong>' + escapeHtml(p.storage || '详询客服') + '</strong></div>' +
+      '    <div class="detail-spec-item"><span>物流与配送</span><strong>' + escapeHtml(p.delivery || '详询客服') + '</strong></div>' +
+      '  </div>' +
+      '  <div class="detail-contents">' +
+      '    <h3>礼盒内配清单' + (p.contentsList && p.contentsList.length ? ' · ' + p.contentsList.length + ' 项' : '') + '</h3>' +
+      contentsHtml +
+      '  </div>' +
+      '</div>';
+
+    closeAllOverlays();
+    el('detailModal').hidden = false;
+  }
+
+  /* ======================== 6. 搜索弹窗 ======================== */
+  function runSearchUi(startIndex) {
+    var start = startIndex || 0;
+    var results = global.CatalogSearch.searchItems(
+      state.indexedProducts,
+      state.searchQuery,
+      state.searchRange
+    );
+    var meta = el('searchMeta');
+    var end = Math.min(start + SEARCH_BATCH_SIZE, results.length);
+    var prefix = state.searchQuery.trim() || state.searchRange !== 'all' ? '匹配' : '全册';
+    meta.textContent = prefix + ' ' + results.length + ' 款 · 已显示 ' + end + ' 款';
+    var slice = results.slice(start, end);
+    var html = '';
+    for (var i = 0; i < slice.length; i++) {
+      var item = slice[i];
+      var p = item.product;
+      var display = displayProduct(p);
+      var pr = formatPriceParts(p.retailPrice);
+      html +=
+        '<button type="button" class="search-result-item" data-jump-page="' + item.pageNum + '" data-sku-id="' + escapeHtml(p.id) + '">' +
+        (p.image ? '<img class="search-thumb" src="' + escapeHtml(productThumbnail(p)) + '" loading="lazy" alt="">' : '<div class="search-thumb"></div>') +
+        '  <div class="search-info">' +
+        '    <div class="search-name">' + escapeHtml(display.name) + '</div>' +
+        '    <div class="search-sub">' + escapeHtml(p.category + ' · ' + p.brand + (display.spec ? ' · ' + display.spec : '')) + '</div>' +
+        '  </div>' +
+        '  <div class="search-right">' +
+        '    <div class="search-price">' + (pr.intPart ? '¥' + pr.text : '详询') + '</div>' +
+        '    <div class="search-page">第 ' + item.pageNum + ' 页</div>' +
+        '  </div>' +
+        '</button>';
+    }
+    if (slice.length === 0) {
+      html = '<div style="padding:28px;text-align:center;color:#6e5a4f;font-size:13px;">未找到符合条件的商品，可尝试更换关键词或放宽预算区间。</div>';
+    }
+    if (end < results.length) {
+      html += '<button type="button" class="search-more" data-next-index="' + end + '">再看 ' +
+        Math.min(SEARCH_BATCH_SIZE, results.length - end) + ' 款</button>';
+    }
+    var list = el('searchResults');
+    if (start) {
+      var more = list.querySelector('.search-more');
+      more.insertAdjacentHTML('beforebegin', html);
+      var nextItem = list.children[start];
+      if (document.activeElement === more) nextItem.focus({ preventScroll: true });
+      more.remove();
+      nextItem.scrollIntoView({ block: 'nearest' });
+    } else {
+      list.innerHTML = html;
+      list.scrollTop = 0;
+    }
+  }
+
+  /* ======================== 7. 分享与本地 QR 码 ======================== */
+  function openShareModal() {
+    closeAllOverlays();
+    var shareUrl = global.location.href;
+    el('shareUrlInput').value = shareUrl;
+    var qrBox = el('qrBox');
+    qrBox.innerHTML = '';
+    if (typeof global.qrcode === 'function') {
+      try {
+        var qr = global.qrcode(0, 'M');
+        qr.addData(shareUrl);
+        qr.make();
+        qrBox.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+      } catch (e) {
+        qrBox.textContent = '链接过长，请使用下方复制链接';
+      }
+    }
+    el('copyToast').hidden = true;
+    el('shareModal').hidden = false;
+  }
+
+  /* ======================== 8. 缩放与平移 ======================== */
+  function applyZoom() {
+    var scale = state.zoomLevels[state.zoomIndex];
+    var layer = el('bookZoomLayer');
+    if (scale === 1) {
+      state.panX = 0;
+      state.panY = 0;
+    }
+    layer.style.transform = 'translate(' + state.panX + 'px, ' + state.panY + 'px) scale(' + scale + ')';
+    layer.classList.toggle('is-zoomed', scale > 1);
+    el('btnZoom').classList.toggle('active', scale > 1);
+    el('zoomBadge').hidden = scale === 1;
+    el('zoomBadgeText').textContent = Math.round(scale * 100) + '%（可拖拽平移）';
+  }
+
+  function setupPanZoom() {
+    var layer = el('bookZoomLayer');
+    var dragging = false;
+    var sx = 0;
+    var sy = 0;
+
+    layer.addEventListener('pointerdown', function (e) {
+      if (state.zoomIndex === 0) return;
+      dragging = true;
+      sx = e.clientX - state.panX;
+      sy = e.clientY - state.panY;
+      layer.classList.add('is-dragging');
+    });
+
+    window.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      state.panX = e.clientX - sx;
+      state.panY = e.clientY - sy;
+      var scale = state.zoomLevels[state.zoomIndex];
+      layer.style.transform = 'translate(' + state.panX + 'px, ' + state.panY + 'px) scale(' + scale + ')';
+    });
+
+    function finishDrag() {
+      if (!dragging) return;
+      dragging = false;
+      layer.classList.remove('is-dragging');
+    }
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+  }
+
+  /* ======================== 9. 事件绑定与启动 ======================== */
+  function bindEvents() {
+    var frame = el('bookFrame');
+    var downPt = null;
+    var interactiveSelector = '.editorial-item, .book-index-scroll, .chapter-link';
+    var touchStart = null;
+
+    function markInteractiveDown(e) {
+      var target = e.target.closest(interactiveSelector);
+      if (target || state.zoomIndex > 0) {
+        var pt = e.touches ? e.touches[0] : e;
+        if (pt) downPt = { x: pt.clientX, y: pt.clientY };
+        if (e.type === 'touchstart') touchStart = e.touches.length === 1 ? downPt : null;
+        e.stopPropagation();
+      } else {
+        downPt = null;
+        touchStart = null;
+      }
+    }
+    frame.addEventListener('mousedown', markInteractiveDown, true);
+    frame.addEventListener('touchstart', markInteractiveDown, true);
+    frame.addEventListener('touchcancel', function () { touchStart = null; }, true);
+    frame.addEventListener('touchend', function (e) {
+      var origin = touchStart;
+      touchStart = null;
+      var point = e.changedTouches[0];
+      if (!origin || !point || !state.pageFlip || state.zoomIndex > 0 || e.touches.length) return;
+      var dx = point.clientX - origin.x;
+      var dy = point.clientY - origin.y;
+      if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (dx < 0) state.pageFlip.flipNext();
+      else state.pageFlip.flipPrev();
+    }, { capture: true, passive: false });
+
+    frame.addEventListener(
+      'click',
+      function (e) {
+        var jumpEl = e.target.closest('.toc-entry, .chapter-link');
+        if (jumpEl) {
+          if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
+          e.stopPropagation();
+          var targetP = Number(jumpEl.getAttribute('data-jump-page'));
+          if (targetP) goToPageNumber(targetP);
+          return;
+        }
+        var skuEl = e.target.closest('.editorial-item, .chapter-product');
+        if (skuEl) {
+          if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
+          e.stopPropagation();
+          openProductDetail(skuEl.getAttribute('data-sku-id'));
+        }
+      },
+      true
+    );
+
+    el('btnSidePrev').addEventListener('click', function () {
+      if (state.pageFlip) state.pageFlip.flipPrev();
+    });
+    el('btnSideNext').addEventListener('click', function () {
+      if (state.pageFlip) state.pageFlip.flipNext();
+    });
+    el('btnPrevPage').addEventListener('click', function () {
+      if (state.pageFlip) state.pageFlip.flipPrev();
+    });
+    el('btnNextPage').addEventListener('click', function () {
+      if (state.pageFlip) state.pageFlip.flipNext();
+    });
+    el('btnFirstPage').addEventListener('click', function () {
+      goToPageNumber(1);
+    });
+    el('btnLastPage').addEventListener('click', function () {
+      goToPageNumber(state.totalPages);
+    });
+
+    el('pageSlider').addEventListener('input', function (e) {
+      goToPageNumber(Number(e.target.value));
+    });
+
+    el('pageJumpInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        var n = parseInt(e.target.value, 10);
+        if (!isNaN(n)) goToPageNumber(n);
+        e.target.blur();
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        closeAllOverlays();
+        return;
+      }
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowLeft' && state.pageFlip) state.pageFlip.flipPrev();
+      if (e.key === 'ArrowRight' && state.pageFlip) state.pageFlip.flipNext();
+    });
+
+    function openToc() {
+      closeAllOverlays();
+      renderTocDrawer();
+      el('tocBackdrop').hidden = false;
+      el('tocDrawer').hidden = false;
+    }
+    function closeToc() {
+      el('tocBackdrop').hidden = true;
+      el('tocDrawer').hidden = true;
+    }
+    el('btnToc').addEventListener('click', openToc);
+    el('btnCloseToc').addEventListener('click', closeToc);
+    el('tocBackdrop').addEventListener('click', closeToc);
+
+    document.querySelectorAll('.drawer-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.drawer-tab').forEach(function (b) {
+          b.classList.remove('active');
+        });
+        btn.classList.add('active');
+        state.tocFilter = btn.getAttribute('data-section');
+        renderTocDrawer();
+      });
+    });
+
+    el('tocDrawerBody').addEventListener('click', function (e) {
+      var btn = e.target.closest('.drawer-series-btn');
+      if (!btn) return;
+      closeToc();
+      goToPageNumber(Number(btn.getAttribute('data-jump-page')));
+    });
+
+    el('btnThumbs').addEventListener('click', function () {
+      var panel = el('thumbStripPanel');
+      panel.hidden = !panel.hidden;
+      el('btnThumbs').classList.toggle('active', !panel.hidden);
+    });
+    el('btnCloseThumbs').addEventListener('click', function () {
+      el('thumbStripPanel').hidden = true;
+      el('btnThumbs').classList.remove('active');
+    });
+    el('thumbStripScroll').addEventListener('click', function (e) {
+      var item = e.target.closest('.thumb-item');
+      if (!item) return;
+      goToPageNumber(Number(item.getAttribute('data-jump-page')));
+    });
+
+    function openSearch() {
+      closeAllOverlays();
+      runSearchUi();
+      el('searchModal').hidden = false;
+      setTimeout(function () {
+        el('searchInput').focus();
+      }, 40);
+    }
+    el('btnSearch').addEventListener('click', openSearch);
+    el('btnCloseSearch').addEventListener('click', function () {
+      el('searchModal').hidden = true;
+    });
+    el('searchModal').addEventListener('click', function (e) {
+      if (e.target === el('searchModal')) el('searchModal').hidden = true;
+    });
+    el('searchInput').addEventListener('input', function (e) {
+      state.searchQuery = e.target.value;
+      runSearchUi();
+    });
+    el('priceChips').addEventListener('click', function (e) {
+      var chip = e.target.closest('.price-chip');
+      if (!chip) return;
+      document.querySelectorAll('.price-chip').forEach(function (c) {
+        c.classList.remove('active');
+      });
+      chip.classList.add('active');
+      state.searchRange = chip.getAttribute('data-range');
+      runSearchUi();
+    });
+    el('searchResults').addEventListener('click', function (e) {
+      var more = e.target.closest('.search-more');
+      if (more) {
+        runSearchUi(Number(more.getAttribute('data-next-index')));
+        return;
+      }
+      var item = e.target.closest('.search-result-item');
+      if (!item) return;
+      el('searchModal').hidden = true;
+      goToPageNumber(Number(item.getAttribute('data-jump-page')), item.getAttribute('data-sku-id'));
+    });
+
+    el('btnCloseDetail').addEventListener('click', function () {
+      el('detailModal').hidden = true;
+    });
+    el('detailModal').addEventListener('click', function (e) {
+      if (e.target === el('detailModal')) el('detailModal').hidden = true;
+    });
+
+    el('btnZoom').addEventListener('click', function () {
+      state.zoomIndex = (state.zoomIndex + 1) % state.zoomLevels.length;
+      applyZoom();
+    });
+    el('btnResetZoom').addEventListener('click', function () {
+      state.zoomIndex = 0;
+      applyZoom();
+    });
+    setupPanZoom();
+
+    el('btnAutoFlip').addEventListener('click', function () {
+      if (state.autoTimer) {
+        clearInterval(state.autoTimer);
+        state.autoTimer = null;
+        el('btnAutoFlip').classList.remove('active');
+      } else {
+        el('btnAutoFlip').classList.add('active');
+        state.autoTimer = setInterval(function () {
+          if (!state.pageFlip) return;
+          if (state.currentPageIndex >= state.totalPages - 1) {
+            goToPageNumber(1);
+          } else {
+            state.pageFlip.flipNext();
+          }
+        }, 3800);
+      }
+    });
+
+    el('btnSound').addEventListener('click', function () {
+      if (!global.FlipSound) return;
+      var on = global.FlipSound.toggle();
+      el('btnSound').classList.toggle('active', on);
+      el('btnSound').setAttribute('aria-pressed', String(on));
+    });
+
+    el('btnShare').addEventListener('click', openShareModal);
+    el('btnCloseShare').addEventListener('click', function () {
+      el('shareModal').hidden = true;
+    });
+    el('shareModal').addEventListener('click', function (e) {
+      if (e.target === el('shareModal')) el('shareModal').hidden = true;
+    });
+    el('btnCopyLink').addEventListener('click', function () {
+      var val = el('shareUrlInput').value;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(function () {
+          el('copyToast').hidden = false;
+        });
+      } else {
+        el('shareUrlInput').select();
+        document.execCommand('copy');
+        el('copyToast').hidden = false;
+      }
+    });
+
+    el('btnFullscreen').addEventListener('click', function () {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(function () {});
+      } else {
+        document.exitFullscreen().catch(function () {});
+      }
+    });
+
+    window.addEventListener('resize', function () {
+      clearTimeout(state.resizeTimer);
+      state.resizeTimer = setTimeout(function () {
+        if (!state.pageFlip) return;
+        var newDims = computePageDimensions();
+        if (
+          newDims.isMobile !== state.isMobile ||
+          newDims.width !== state.pageFlip.getSettings().width
+        ) {
+          initFlipbook(state.currentPageIndex);
+        }
+      }, 220);
+    });
+  }
+
+  function loadCatalogAndStart() {
+    var cat = global.__CATALOG_DATA__;
+    if (cat) {
+      startWithCatalog(cat);
+      return;
+    }
+    fetch('data/catalog.json')
+      .then(function (r) {
+        return r.json();
+      })
+      .then(startWithCatalog);
+  }
+
+  function startWithCatalog(catalog) {
+    state.catalog = catalog;
+    var model = buildPagesModel(catalog);
+    state.pages = model.pages;
+    state.indexedProducts = model.indexedProducts;
+    state.totalPages = model.pages.length;
+
+    var startIdx = 0;
+    var hashMatch = (global.location.hash || '').match(/p=(\d+)/);
+    if (hashMatch) {
+      var pNum = parseInt(hashMatch[1], 10);
+      if (pNum >= 1 && pNum <= state.totalPages) {
+        startIdx = pNum - 1;
+      }
+    }
+
+    initFlipbook(startIdx);
+    renderThumbStrip();
+    bindEvents();
+  }
+
+  document.addEventListener('DOMContentLoaded', loadCatalogAndStart);
+})(window);

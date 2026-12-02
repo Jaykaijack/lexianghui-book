@@ -1,0 +1,259 @@
+.book-cover,
+.book-index {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.book-cover-front {
+  background:
+    linear-gradient(0deg, #faf2e4 2%, #faf2e4 7%, rgba(250, 242, 228, 0.95) 12%, rgba(250, 242, 228, 0) 29%),
+    url('../assets/art/cover-art.webp') center / cover no-repeat,
+    #8b1822;
+}
+
+.book-cover-masthead {
+  position: absolute;
+  top: 4%;
+  inset-inline: 6%;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  padding-top: clamp(8px, 1.8cqi, 12px);
+  border-top: 1px solid rgba(255, 228, 177, 0.58);
+  color: #ffe7b8;
+  text-shadow: 0 1px 5px #681018;
+  letter-spacing: 0.14em;
+  font-size: clamp(11px, 2.5cqi, 15px);
+}
+
+.book-cover-title-block {
+  position: absolute;
+  bottom: 3.1%;
+  inset-inline: 6%;
+  text-align: center;
+  color: #641723;
+}
+
+.book-cover-title {
+  margin: 0;
+  font-size: clamp(25px, 8.3cqi, 52px);
+  line-height: 1.18;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.book-cover-title span {
+  color: #8f242a;
+  letter-spacing: 0.015em;
+  margin-right: 0.08em;
+}
+
+.book-cover-summary {
+  width: fit-content;
+  min-width: 49%;
+  margin: clamp(7px, 2cqi, 13px) auto 0;
+  padding-top: clamp(6px, 1.2cqi, 9px);
+  border-top: 1px solid #c9a480;
+  color: #6f4939;
+  font-size: clamp(11px, 2.4cqi, 14px);
+  line-height: 1.4;
+  letter-spacing: 0.1em;
+}
+
+.book-cover-back {
+  display: grid;
+  place-items: center;
+  background: #8a1721 url('../assets/art/back-cover.webp') center / cover no-repeat;
+  color: #f6dda5;
+}
+
+.book-cover-back::before {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  border-block: 1px solid rgba(246, 221, 165, 0.38);
+  pointer-events: none;
+}
+
+.book-cover-imprint {
+  text-align: center;
+  letter-spacing: 0.16em;
+}
+
+.book-cover-imprint p {
+  margin: 0 0 0.45em;
+  font-size: clamp(28px, 7cqi, 44px);
+  font-weight: 700;
+}
+
+.book-cover-imprint span {
+  font-size: clamp(13px, 3cqi, 17px);
+}
+
+.book-index {
+  display: flex;
+  flex-direction: column;
+  background: #faf4e8;
+  color: #352620;
+}
+
+.book-index-illustration {
+  position: relative;
+  flex: 0 0 26%;
+  display: flex;
+  align-items: center;
+  padding: 0 clamp(21px, 7cqi, 46px);
+  background: #8a1821 url('../assets/art/toc-banner.webp') left center / 200% 100% no-repeat;
+  border-bottom: 2px solid #b78e5d;
+}
+
+.book-index-illustration::before {
+  content: '';
+  position: absolute;
+  inset: 9% 0 auto;
+  height: 1px;
+  background: rgba(255, 222, 176, 0.45);
+}
+
+.book-index-fresh .book-index-illustration {
+  background-position: right center;
+}
+
+.book-index-title {
+  position: relative;
+  margin: 0;
+  font-size: clamp(33px, 11cqi, 66px);
+  line-height: 1;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+  color: #ffe9ba;
+  text-shadow: 0 2px 6px #690b12;
+}
+
+.book-index-fresh .book-index-title {
+  display: none;
+}
+
+.--portrait .book-index-fresh .book-index-illustration::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(70, 9, 14, 0.85), transparent 76%);
+}
+
+.--portrait .book-index-fresh .book-index-title {
+  display: block;
+  z-index: 1;
+}
+
+.book-index-paper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(9px, 2.8cqi, 18px) clamp(15px, 5.6cqi, 34px) clamp(9px, 2.3cqi, 14px);
+  background: linear-gradient(115deg, #fbf6eb, #f6eedf 83%);
+}
+
+.book-index-section,
+.book-index-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  color: #795847;
+  font-size: clamp(10px, 2.3cqi, 13px);
+  line-height: 1.25;
+}
+
+.book-index-section {
+  margin-bottom: clamp(8px, 2cqi, 13px);
+  padding-bottom: clamp(6px, 1.6cqi, 10px);
+  border-bottom: 1px solid #bd9680;
+}
+
+.book-index-section h3 {
+  margin: 0;
+  color: #74212a;
+  font-size: clamp(14px, 3.5cqi, 22px);
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+.book-index-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bd9680 transparent;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.book-index-columns {
+  columns: 2;
+  column-gap: clamp(13px, 4.7cqi, 30px);
+  column-rule: 1px solid #dfcbb5;
+}
+
+.book-index-group {
+  break-inside: avoid;
+  margin: 0 0 clamp(7px, 2.3cqi, 15px);
+}
+
+.book-index-group h4 {
+  margin: 0 0 1px;
+  padding-bottom: clamp(1px, 0.6cqi, 4px);
+  color: #7a2329;
+  font-size: clamp(11px, 2.65cqi, 16px);
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.book-index .book-index-entry {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(4px, 1fr) minmax(18px, auto);
+  align-items: baseline;
+  gap: clamp(2px, 0.8cqi, 6px);
+  width: 100%;
+  padding: clamp(1px, 0.34cqi, 2px) 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #352620;
+  font-size: clamp(10px, 2.2cqi, 13.5px);
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.book-index .book-index-entry:hover,
+.book-index .book-index-entry:focus-visible {
+  background: #ecddc7;
+  color: #74212a;
+}
+
+.book-index-leader {
+  border-bottom: 1px dotted #b7967d;
+  opacity: 0.8;
+}
+
+.book-index-folio {
+  text-align: right;
+  color: #812a33;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.book-index-footer {
+  margin-top: clamp(3px, 1.25cqi, 8px);
+  padding-top: clamp(4px, 1.2cqi, 8px);
+  border-top: 1px solid #d3b8a0;
+  font-variant-numeric: tabular-nums;
+}

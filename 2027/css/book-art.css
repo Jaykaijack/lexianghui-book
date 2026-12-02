@@ -1,0 +1,178 @@
+/* Category paintings appear as a full plate at the chapter opening and as a
+   horizontal illustration above the merchandise. Product imagery is separate. */
+.page[data-illustration="nuts"] {
+  --plate: url('../assets/art/plate-nuts.webp');
+  --band: url('../assets/art/band-nuts.webp');
+}
+.page[data-illustration="tea"] {
+  --plate: url('../assets/art/plate-tea.webp');
+  --band: url('../assets/art/band-tea.webp');
+}
+.page[data-illustration="grain"] {
+  --plate: url('../assets/art/plate-grain.webp');
+  --band: url('../assets/art/band-grain.webp');
+}
+.page[data-illustration="pasture"] {
+  --plate: url('../assets/art/plate-pasture.webp');
+  --band: url('../assets/art/band-pasture.webp');
+}
+.page[data-illustration="sea"] {
+  --plate: url('../assets/art/plate-sea.webp');
+  --band: url('../assets/art/band-sea.webp');
+}
+.page[data-illustration="breakfast"] {
+  --plate: url('../assets/art/plate-breakfast.webp');
+  --band: url('../assets/art/band-breakfast.webp');
+}
+.page[data-illustration="snacks"] {
+  --plate: url('../assets/art/plate-snacks.webp');
+  --band: url('../assets/art/band-snacks.webp');
+}
+.page[data-illustration="pastry"] {
+  --plate: url('../assets/art/plate-pastry.webp');
+  --band: url('../assets/art/band-pastry.webp');
+}
+.page[data-illustration="oil"] {
+  --plate: url('../assets/art/plate-oil.webp');
+  --band: url('../assets/art/band-oil.webp');
+}
+.page[data-illustration="sheep"] {
+  --plate: url('../assets/art/plate-sheep.webp');
+  --band: url('../assets/art/band-sheep.webp');
+}
+.page[data-illustration="farm"] {
+  --plate: url('../assets/art/plate-farm.webp');
+  --band: url('../assets/art/band-farm.webp');
+}
+.page[data-illustration="poultry"] {
+  --plate: url('../assets/art/plate-poultry.webp');
+  --band: url('../assets/art/band-poultry.webp');
+}
+.page[data-illustration="harvest"] {
+  --plate: url('../assets/art/plate-harvest.webp');
+  --band: url('../assets/art/band-harvest.webp');
+}
+.page[data-illustration="banquet"] {
+  --plate: url('../assets/art/plate-banquet.webp');
+  --band: url('../assets/art/band-banquet.webp');
+}
+
+.book-frame.is-front-cover { transform: translateX(calc(-1 * var(--leaf-half))); }
+.book-frame.is-back-cover { transform: translateX(var(--leaf-half)); }
+.book-frame { transition: transform .28s ease-out; }
+
+.stage-bg {
+  background: radial-gradient(ellipse at 50% 20%, #f3eada 2%, #ddceba 73%, #c9b59d);
+}
+.stage-bg::before, .stage-bg::after { opacity: .35; }
+
+.book-cover-front {
+  background: #832120 url('../assets/art/ram-jacket.webp') center / cover no-repeat;
+}
+.book-cover-title-block {
+  bottom: 5%;
+  color: #fff1ca;
+  text-shadow: 0 1px 8px #52221c;
+}
+.book-cover-title span { color: #edcf92; }
+.book-cover-summary { color: #f7deab; border-color: #e5bf77a6; }
+.book-cover-back {
+  background: linear-gradient(180deg, #701a1ae8 0%, #791b19b8 35%, #641b194d 75%),
+    #79241e url('../assets/art/plate-nuts.webp') center / cover no-repeat;
+}
+.book-cover-imprint { text-shadow: 0 1px 7px #43100e; }
+.book-index-illustration {
+  background-image: url('../assets/art/band-nuts.webp');
+  background-size: 200% auto;
+}
+
+.chapter-page {
+  --chapter-ink: #fff1ce;
+  --chapter-rule: #e8c59492;
+  background: linear-gradient(180deg, #160e092a 0%, transparent 32%, transparent 72%, #170f0dd6),
+    #47382b var(--plate) center / cover no-repeat;
+}
+.chapter-copy { top: 6.5%; }
+.chapter-copy p { margin-bottom: 2cqh; }
+.chapter-copy h2 { text-shadow: 0 2px 7px #17100c5c; }
+.chapter-range {
+  width: fit-content;
+  padding-top: 2cqh;
+  color: #f5ddb3;
+  font-size: clamp(11px, 2.55cqw, 15px);
+  font-variant-numeric: tabular-nums;
+}
+.chapter-footer { min-height: 5.2%; }
+.chapter-link { color: #fff1ce; }
+
+.catalog-sheet { grid-template-rows: 16% minmax(0, 1fr) auto; }
+.page:not(.series-left, .series-right) .catalog-sheet:has(.layout-1, .layout-2) { grid-template-rows: 24% minmax(0, 1fr) auto; }
+.catalog-grid.layout-5 { grid-template-rows: repeat(2, minmax(0, 1fr)) minmax(0, .68fr); }
+.page[data-illustration="breakfast"] .catalog-sheet {
+  --catalog-accent: #703634;
+  --catalog-paper: #fcf7ed;
+  --catalog-paper-edge: #f2e6d9;
+  --catalog-line: #d4beae;
+}
+.catalog-image.is-source-frame {
+  background: radial-gradient(ellipse at center, #fffaf1 20%, transparent 74%);
+  box-shadow: none;
+}
+.catalog-image.is-source-frame img { padding: .25cqw; }
+.catalog-heading {
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  background-color: var(--catalog-header-deep);
+  background-image: linear-gradient(90deg, #1b140e55, transparent 72%), var(--band);
+  background-position: center;
+  background-size: cover;
+  border-bottom: 2px solid #bea16c;
+}
+.catalog-heading-copy { max-width: 81%; }
+.catalog-part {
+  align-self: end;
+  padding: .2em .45em;
+  line-height: 1.3;
+  background-color: #2d2119c2;
+  color: #fcebcf;
+}
+.book-frame.is-spread .series-left .catalog-heading,
+.book-frame.is-spread .series-right .catalog-heading {
+  background-image: var(--band);
+  background-size: 200% auto;
+}
+.book-frame.is-spread .series-left .catalog-heading { background-position: left 55%; }
+.book-frame.is-spread .series-right .catalog-heading { background-position: right 55%; }
+.book-frame.is-spread .series-right .catalog-heading-copy { opacity: 0; }
+.thumb-preview-hero img { object-fit: cover; }
+
+.service-page { padding: 0 0 3%; }
+.service-head {
+  padding: 5% 6%;
+  text-align: left;
+  background: #542a20 url('../assets/art/band-nuts.webp') center / cover no-repeat;
+  border-bottom-color: #b28d58;
+}
+.service-head h2, .service-head p { color: #fff1d5; }
+.service-head p { max-width: 67%; }
+.service-cards, .service-page .editorial-footer { margin-inline: 6%; }
+.service-item { background: transparent; border: 0; border-bottom: 1px solid #d8c5a8; border-radius: 0; padding: 2% 0; }
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .book-cover-front {
+    background-size: 100% auto;
+    background-position: center 38%;
+    background-color: #730b0f;
+  }
+  .book-cover-front::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, #730b0f 2%, transparent 18%, transparent 68%, #730b0f 88%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-frame { transition: none; }
+}
