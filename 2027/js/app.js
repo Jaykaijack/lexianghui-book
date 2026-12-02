@@ -3,7 +3,6 @@
   'use strict';
 
   var PAGE_RATIO = 825 / 604;
-  var HYDRATE_WINDOW = 6;
   var SEARCH_BATCH_SIZE = 80;
 
   var BRAND_MARKS = {
@@ -471,7 +470,7 @@
     return product.imgMode === 'cutout' ? 'is-cutout' : 'is-photo';
   }
 
-  function renderProductsPageHtml(pageObj) {
+  function renderProductsPageHtml(pageObj, lowPriority) {
     var series = pageObj.series;
     var count = pageObj.products.length;
     var brand = series.brand || '';
@@ -509,7 +508,8 @@
       html += '<div class="catalog-image ' + productImageClass(product) + '"' +
         (photoCaption(product) ? ' data-caption="' + escapeHtml(photoCaption(product)) + '"' : '') + '>';
       html += thumbnail
-        ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '" decoding="async" draggable="false">'
+        ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '" decoding="async"' +
+          (lowPriority ? ' fetchpriority="low"' : '') + ' draggable="false">'
         : placeholderGiftSvg();
       html += '</div><div class="catalog-product-copy">';
       html += '<button type="button" class="catalog-name" title="' + escapeHtml(display.name) + '" aria-label="查看' + escapeHtml(display.name) + '详情"><span>' + escapeHtml(display.name) + '</span></button>';
@@ -556,28 +556,74 @@
     );
   }
 
-  function renderPageContent(pageObj) {
+  function renderPageContent(pageObj, lowPriority) {
     if (pageObj.type === 'cover') return renderCoverHtml();
     if (pageObj.type === 'back') return renderBackCoverHtml();
     if (pageObj.type === 'toc') return renderTocPageHtml(pageObj);
     if (pageObj.type === 'hero') return renderHeroOpenerHtml(pageObj);
     if (pageObj.type === 'service') return renderServicePageHtml(pageObj);
-    return renderProductsPageHtml(pageObj);
+    return renderProductsPageHtml(pageObj, lowPriority);
   }
 
-  function hydrateWindow(centerIdx) {
-    if (!state.pageNodes || state.pageNodes.length === 0) return;
-    var start = Math.max(0, centerIdx - HYDRATE_WINDOW);
-    // The closed book only needs the cover and the first opening spread.
-    var lookAhead = centerIdx === 0 ? 2 : HYDRATE_WINDOW;
-    var end = Math.min(state.pages.length - 1, centerIdx + lookAhead);
-    for (var i = start; i <= end; i++) {
-      if (state.hydrated.has(i)) continue;
+  var nextSpreadTicket = 0;
+
+  function visibleSpread(index) {
+    // With showCover enabled, desktop pairs are [1,2], [3,4], ...
+    if (state.isMobile || index === 0) return [index];
+    var left = index % 2 === 0 ? index - 1 : index;
+    return left + 1 < state.pages.length ? [left, left + 1] : [left];
+  }
+
+  function hydrateSpread(index, lowPriority) {
+    var indices = visibleSpread(index);
+    indices.forEach(function (i) {
       var node = state.pageNodes[i];
-      if (!node) continue;
-      node.innerHTML = '<div class="page-surface">' + renderPageContent(state.pages[i]) + '</div>';
-      state.hydrated.add(i);
-    }
+      if (!node) return;
+      if (!state.hydrated.has(i)) {
+        node.innerHTML = '<div class="page-surface">' + renderPageContent(state.pages[i], lowPriority) + '</div>';
+        state.hydrated.add(i);
+      }
+      if (!lowPriority) {
+        node.querySelectorAll('img[fetchpriority="low"]').forEach(function (img) {
+          img.removeAttribute('fetchpriority');
+        });
+      }
+    });
+    return indices;
+  }
+
+  function queueNextSpread(index) {
+    var ticket = ++nextSpreadTicket;
+    var nodes = state.pageNodes;
+    // The closed book keeps the cover as the only initial image priority.
+    if (index === 0 || (navigator.connection && navigator.connection.saveData)) return;
+    var current = visibleSpread(index);
+    var next = current[current.length - 1] + 1;
+    if (next >= state.pages.length) return;
+    var images = [];
+    current.forEach(function (i) {
+      if (nodes[i]) images.push.apply(images, nodes[i].querySelectorAll('img'));
+    });
+    var ready = images.map(function (img) {
+      if (img.complete) return Promise.resolve();
+      return new Promise(function (resolve) {
+        function done() {
+          img.removeEventListener('load', done);
+          img.removeEventListener('error', done);
+          resolve();
+        }
+        img.addEventListener('load', done);
+        img.addEventListener('error', done);
+        if (img.complete) done();
+      });
+    });
+    Promise.all(ready).then(function () {
+      if (ticket !== nextSpreadTicket) return;
+      setTimeout(function () {
+        if (ticket !== nextSpreadTicket || nodes !== state.pageNodes || document.hidden) return;
+        hydrateSpread(next, true);
+      }, 180);
+    });
   }
 
   /* ======================== 3. 初始化 StPageFlip ======================== */
@@ -643,7 +689,8 @@
       state.pageNodes.push(div);
     }
 
-    hydrateWindow(targetPageIndex || 0);
+    ++nextSpreadTicket;
+    hydrateSpread(targetPageIndex || 0, false);
 
     var pf = new global.St.PageFlip(root, {
       width: dims.width,
@@ -667,7 +714,8 @@
     pf.on('flip', function (e) {
       var changedPage = state.pageFlip === pf && state.currentPageIndex !== e.data;
       state.currentPageIndex = e.data;
-      hydrateWindow(e.data);
+      hydrateSpread(e.data, false);
+      queueNextSpread(e.data);
       syncPageControls();
       if (changedPage && global.FlipSound) global.FlipSound.playFlip();
     });
@@ -680,6 +728,7 @@
     }
 
     state.pageFlip = pf;
+    queueNextSpread(state.currentPageIndex);
     syncPageControls();
   }
 
@@ -693,15 +742,17 @@
 
   function goToPageNumber(pageNum, highlightSkuId) {
     var idx = Math.max(0, Math.min(state.pages.length - 1, pageNum - 1));
-    hydrateWindow(idx);
+    ++nextSpreadTicket;
+    hydrateSpread(idx, false);
     if (state.pageFlip) {
       state.pageFlip.turnToPage(idx);
       var actual = typeof state.pageFlip.getCurrentPageIndex === 'function' ? state.pageFlip.getCurrentPageIndex() : idx;
-      hydrateWindow(actual);
+      hydrateSpread(actual, false);
       state.currentPageIndex = actual;
     } else {
       state.currentPageIndex = idx;
     }
+    queueNextSpread(state.currentPageIndex);
     syncPageControls();
     if (highlightSkuId) {
       setTimeout(function () {
@@ -956,7 +1007,7 @@
   /* ======================== 7. 分享与本地 QR 码 ======================== */
   function openShareModal() {
     closeAllOverlays();
-    var shareUrl = global.location.href;
+    var shareUrl = 'https://book.lexianghui.com.cn/' + global.location.hash;
     el('shareUrlInput').value = shareUrl;
     var qrBox = el('qrBox');
     qrBox.innerHTML = '';
