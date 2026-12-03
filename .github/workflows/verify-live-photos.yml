@@ -1,0 +1,36 @@
+name: Verify published catalog on the public domain
+on:
+  push:
+    branches: [perf/verify-live-photos-1203]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: test
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4777759db1e47e4042ad236e1c9e11ea3c964234
+          path: published
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live entry points, mobile and desktop interaction
+        run: |
+          set -o pipefail
+          npm install --prefix runnerdeps --no-save --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          runnerdeps/node_modules/.bin/playwright install --with-deps chromium
+          NODE_PATH="$GITHUB_WORKSPACE/runnerdeps/node_modules" BOOK_CHECKOUT="$GITHUB_WORKSPACE/published" node test/.qa/check-live-product-photos.cjs | tee live-proof.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-catalog-verification
+          path: live-proof.log
+          if-no-files-found: warn
+          retention-days: 5
