@@ -655,3 +655,28 @@ input {
     padding: 16px;
   }
 }
+
+/* On single-column details, the image and its caption fit in their own row. */
+@media (max-width: 959px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+  .detail-visual {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    place-items: center;
+    min-height: 0;
+    height: clamp(160px, 34vh, 320px);
+  }
+  .detail-visual:has(.detail-image-note) {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .detail-visual img {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    object-fit: contain;
+  }
+}

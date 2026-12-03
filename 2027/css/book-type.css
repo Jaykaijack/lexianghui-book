@@ -136,3 +136,74 @@
   .catalog-grid.layout-7 .catalog-product-copy { row-gap: 1px; }
   .catalog-grid.layout-7 .catalog-specs { display: none; }
 }
+
+/* A labelled photo shares its height with the caption. */
+.catalog-image.is-package-detail img { position: static; }
+
+/* Each row shares its caption height. Short names leave more room for the actual gift. */
+@supports (grid-template-rows: subgrid) {
+  .catalog-grid:not(.layout-1, .layout-2) {
+    grid-template-rows: repeat(2, minmax(0, 1fr) auto);
+    row-gap: 0;
+  }
+  .catalog-grid.layout-3 { grid-template-rows: minmax(min-content, .96fr) 0 minmax(0, 1.04fr) auto; }
+  .catalog-grid.layout-5 { grid-template-rows: repeat(2, minmax(0, 1fr) auto) minmax(min-content, .68fr) 0; }
+  .catalog-grid.layout-7 { grid-template-rows: repeat(2, minmax(0, 1fr) auto) minmax(min-content, .83fr) 0; }
+  .catalog-grid:not(.layout-1, .layout-2) .catalog-product { grid-row: span 2; padding-top: .8cqw; }
+  .catalog-grid:not(.layout-1, .layout-2) .catalog-product:not(.is-wide) { grid-template-rows: subgrid; }
+  .catalog-grid:not(.layout-1, .layout-2) .catalog-product:not(.is-wide) .catalog-product-copy {
+    grid-template-rows: 1fr calc(min(var(--spec-lines), var(--spec-limit)) * var(--spec-leading)) auto;
+  }
+  .catalog-grid:not(.layout-1, .layout-2) .is-wide { min-height: min-content; }
+  .catalog-grid .catalog-name > span { -webkit-line-clamp: unset; }
+
+  @container catalog-sheet (max-width: 418px) {
+    .catalog-grid.layout-6 { grid-template-rows: repeat(3, minmax(0, 1fr) auto); }
+    .catalog-grid.layout-7 { grid-template-rows: repeat(3, minmax(0, 1fr) auto) minmax(min-content, .83fr) 0; }
+    .catalog-grid {
+      --name-size: clamp(12px, 3.45cqw, 14px);
+      --name-leading: clamp(15px, 4.3cqw, 18px);
+      --spec-size: clamp(10px, 2.9cqw, 12px);
+    }
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .catalog-sheet:has(.layout-5, .layout-6, .layout-7) { grid-template-rows: clamp(50px, 17cqw, 77px) minmax(0, 1fr) auto; }
+}
+
+
+/* Compact phones keep dense spreads legible. The full name opens with the product. */
+@media (max-width: 350px) and (max-height: 630px) {
+  .catalog-grid:not(.layout-1, .layout-2) .catalog-product:not(.is-wide) .catalog-name > span {
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* Short landscape leaves keep the whole product photograph above its price. */
+@media (orientation: landscape) and (max-height: 700px) {
+  @container catalog-sheet (max-width: 418px) {
+    .catalog-grid.layout-7 { --spec-limit: 0; }
+    .catalog-grid.layout-7 .catalog-specs { display: none; }
+    .catalog-grid:not(.layout-1, .layout-2) .catalog-name > span { -webkit-line-clamp: 2; }
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  @container catalog-sheet (max-width: 280px) {
+    .catalog-sheet .catalog-grid {
+      --name-size: 10px;
+      --name-leading: 12px;
+      --spec-limit: 0;
+      --spec-size: 9px;
+      --price-size: 12px;
+      padding-inline: 3cqw;
+      column-gap: 2cqw;
+    }
+    .catalog-grid .catalog-specs { display: none; }
+    .catalog-sheet .catalog-product-copy { row-gap: 0; }
+    .catalog-grid:not(.layout-1) .catalog-name > span { -webkit-line-clamp: 1; }
+    .catalog-sheet .catalog-price-row { line-height: 1; gap: 2px; }
+    .catalog-grid .catalog-image { margin-bottom: 0; }
+    .catalog-grid .catalog-product { padding-bottom: .5cqw; }
+    .catalog-grid .catalog-product.is-wide .catalog-name { line-height: 12px; }
+  }
+}
