@@ -1,0 +1,178 @@
+name: Build and verify catalog previews
+on:
+  push:
+    branches: [perf/build-card-photos-1203]
+permissions:
+  contents: read
+concurrency:
+  group: catalog-preview-build
+  cancel-in-progress: true
+env:
+  BASE_SHA: 6d5f3ec18f4ac87c72099b8ca938b3328ca3bf36
+  RELEASE_BRANCH: perf/product-page-photos-1203
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate thumbnails from the published assets
+        run: |
+          python -m pip install 'Pillow==11.3.0'
+          python scripts/build-card-previews.py
+          python scripts/sync-root.py
+      - name: Stage the public release files
+        run: |
+          mkdir -p "$RUNNER_TEMP/card-release"
+          cp --parents 2027/index.html index.html 2027/js/app.js scripts/sync-root.py scripts/build-card-previews.py 2027/data/card-previews.js "$RUNNER_TEMP/card-release/"
+          cp -r --parents 2027/assets/card-previews "$RUNNER_TEMP/card-release/"
+          cp --parents README.md "$RUNNER_TEMP/card-release/"
+          python -c "from pathlib import Path; x=list(Path('2027/assets/card-previews').glob('*.webp')); assert x; print('Generated WebPs:', len(x), 'Bytes:', sum(i.stat().st_size for i in x))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-card-release
+          path: ${{ runner.temp }}/card-release/
+          if-no-files-found: error
+          retention-days: 3
+  images:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-card-release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify every source mapping, frame and image budget
+        run: |
+          set -o pipefail
+          python -m pip install 'Pillow==11.3.0'
+          python scripts/verify-card-previews.py | tee image-verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-verification
+          path: image-verification.json
+          if-no-files-found: warn
+  browser:
+    needs: generate
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [performance, functionality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.test == 'performance'
+        with:
+          path: baseline
+          ref: ${{ env.BASE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-card-release
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the fixed browser test dependencies
+        run: |
+          npm install --prefix runnerdeps --no-save --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          runnerdeps/node_modules/.bin/playwright install --with-deps chromium
+          echo "NODE_PATH=$GITHUB_WORKSPACE/runnerdeps/node_modules" >> "$GITHUB_ENV"
+      - name: Measure baseline and candidate side by side
+        if: matrix.test == 'performance'
+        run: node candidate/scripts/verify-product-speed.cjs "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/qa"
+      - name: Exercise the desktop, mobile and detail views
+        if: matrix.test == 'functionality'
+        run: |
+          mkdir -p qa
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory candidate >/tmp/catalog-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/2027/ >/dev/null
+          node candidate/.qa/photos.cjs http://127.0.0.1:4173/2027/ "$GITHUB_WORKSPACE/qa/photo-qa.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-${{ matrix.test }}
+          path: qa/
+          if-no-files-found: warn
+          retention-days: 5
+  stage-release:
+    needs: [images, browser]
+    if: github.repository == 'Jaykaijack/lexianghui-book' && github.ref == 'refs/heads/perf/build-card-photos-1203' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-card-release
+          path: ${{ runner.temp }}/card-release
+      - name: Verify public allowlist and create the release branch
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          test "$(git ls-remote --heads origin refs/heads/main | cut -f1)" = "$BASE_SHA"
+          python3 - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          src = Path(os.environ['RUNNER_TEMP']) / 'card-release'
+          allowed = set('2027/index.html index.html 2027/js/app.js scripts/sync-root.py scripts/build-card-previews.py 2027/data/card-previews.js README.md'.split())
+          found = set()
+          count = 0
+          for path in src.rglob('*'):
+              if path.is_symlink():
+                  raise ValueError(path)
+              if path.is_dir():
+                  continue
+              rel = path.relative_to(src)
+              if rel.as_posix() in allowed:
+                  found.add(rel.as_posix())
+              elif rel.parent.as_posix() == '2027/assets/card-previews' and path.suffix == '.webp':
+                  head = path.open('rb').read(12)
+                  if head[:4] != b'RIFF' or head[8:] != b'WEBP':
+                      raise ValueError(path)
+                  count += 1
+              else:
+                  raise ValueError(path)
+              rel.parent.mkdir(exist_ok=True, parents=True)
+              shutil.copyfile(path, rel)
+          if found != allowed or not count:
+              raise ValueError('Incomplete release')
+          print('Verified public files and', count, 'WebP images')
+          PY
+          git add -- 2027/index.html index.html 2027/js/app.js scripts/sync-root.py scripts/build-card-previews.py 2027/data/card-previews.js 2027/assets/card-previews README.md
+          tree=$(git write-tree)
+          prev=$(git ls-remote --heads origin "refs/heads/$RELEASE_BRANCH" | cut -f1)
+          if [ -n "$prev" ]; then
+            git fetch --no-tags origin "refs/heads/$RELEASE_BRANCH"
+            test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree"
+            echo "Existing release branch already has verified tree $tree"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(printf '%s\n' '加快画册商品页缩略图和详情图加载' | git commit-tree "$tree" -p "$BASE_SHA")
+          git push origin "$commit:refs/heads/$RELEASE_BRANCH"
+          echo "Verified release branch: $RELEASE_BRANCH · commit $commit · tree $tree" >> "$GITHUB_STEP_SUMMARY"
