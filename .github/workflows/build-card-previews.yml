@@ -12,7 +12,7 @@ env:
   RELEASE_BRANCH: perf/product-page-photos-1203
 jobs:
   generate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
           retention-days: 3
   images:
     needs: generate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         test: [performance, functionality]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -117,7 +117,7 @@ jobs:
   stage-release:
     needs: [images, browser]
     if: github.repository == 'Jaykaijack/lexianghui-book' && github.ref == 'refs/heads/perf/build-card-photos-1203' && github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
