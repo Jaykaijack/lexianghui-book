@@ -109,7 +109,6 @@
 .chapter-link { color: #fff1ce; }
 
 .catalog-sheet { grid-template-rows: 16% minmax(0, 1fr) auto; }
-.page:not(.series-left, .series-right) .catalog-sheet:has(.layout-1, .layout-2) { grid-template-rows: 24% minmax(0, 1fr) auto; }
 .catalog-grid.layout-5 { grid-template-rows: repeat(2, minmax(0, 1fr)) minmax(0, .68fr); }
 .page[data-illustration="breakfast"] .catalog-sheet {
   --catalog-accent: #703634;
@@ -161,7 +160,7 @@
 .catalog-brand-line .brand-mark:only-child img { max-width: clamp(80px, 26cqw, 154px); }
 .brand-mark[data-brand="星巴克"] { border-radius: 50%; padding: 0; background: #fff; }
 .brand-mark[data-brand="星巴克"] img { width: clamp(24px, 6.4cqw, 42px); height: auto; aspect-ratio: 1; }
-.brand-mark[data-brand="姚生记"] img { height: clamp(26px, 6.6cqw, 42px); }
+.catalog-brand-line .brand-mark[data-brand="姚生记"] img { width: clamp(68px, 19cqw, 108px); height: auto; max-width: 108px; }
 .brand-caption {
   min-width: 0;
   white-space: nowrap;
@@ -184,7 +183,6 @@
 }
 .book-frame.is-spread .series-left .catalog-heading { background-position: left 55%; }
 .book-frame.is-spread .series-right .catalog-heading { background-position: right 55%; }
-.book-frame.is-spread .series-right .catalog-heading-copy { opacity: 0; }
 .thumb-preview-hero img { object-fit: cover; }
 
 .service-page { padding: 0 0 3%; }
@@ -380,4 +378,232 @@
   .chapter-inscription small { font-size: max(11px, 2.25cqi); }
   .chapter-approved .chapter-footer { font-size: max(10px, 1.9cqw); }
   .chapter-approved .chapter-link { min-height: 26px; }
+}
+
+.catalog-sheet[data-category="坚果礼盒"] { --folio-art: url("../assets/art/nuts-spring-tray.webp"); --folio-ratio: 3; }
+.catalog-sheet[data-category="零食礼包"] { --folio-art: url("../assets/art/folio-snacks-spring.webp"); --folio-ratio: 4.032; }
+.catalog-sheet[data-category="饼干糕点"] { --folio-art: url("../assets/art/folio-pastry-spring.webp"); --folio-ratio: 4.016; }
+.catalog-sheet[data-category="咖啡饮品"] { --folio-art: url("../assets/art/folio-tea-spring.webp"); --folio-ratio: 4.032; }
+.catalog-sheet[data-category="杂粮干货"] { --folio-art: url("../assets/art/folio-grain-spring.webp"); --folio-ratio: 4.016; }
+.catalog-sheet[data-category="米油调味"] { --folio-art: url("../assets/art/folio-oil-spring.webp"); --folio-ratio: 4.049; }
+.catalog-sheet[data-category="牛肉牛排"] { --folio-art: url("../assets/art/folio-pasture-spring.webp"); --folio-ratio: 4.016; }
+.catalog-sheet[data-category="羊肉生鲜"] { --folio-art: url("../assets/art/folio-sheep-spring.webp"); --folio-ratio: 4.032; }
+.catalog-sheet[data-category="生鲜猪肉"] { --folio-art: url("../assets/art/folio-farm-spring.webp"); --folio-ratio: 4.000; }
+.catalog-sheet[data-category="海鲜礼盒"] { --folio-art: url("../assets/art/folio-sea-spring.webp"); --folio-ratio: 3.030; --folio-max: 66%; --folio-fade: 36%; }
+.catalog-sheet[data-category="家禽生鲜"] { --folio-art: url("../assets/art/folio-poultry-spring.webp"); --folio-ratio: 3.012; --folio-max: 66%; --folio-fade: 36%; }
+.catalog-sheet[data-category="混合生鲜"] { --folio-art: url("../assets/art/folio-harvest-spring.webp"); --folio-ratio: 3.021; --folio-max: 66%; --folio-fade: 36%; }
+.catalog-sheet[data-category="预制菜"] { --folio-art: url("../assets/art/folio-banquet-spring.webp"); --folio-ratio: 3.012; --folio-max: 66%; --folio-fade: 36%; }
+.catalog-sheet[data-category="早餐速食"] { --folio-art: url("../assets/art/folio-breakfast-spring.webp"); --folio-ratio: 3.012; }
+
+/* Original Spring Festival illustration. The brand sits on the unprinted left leaf. */
+.book-frame .catalog-sheet[data-category] .catalog-heading {
+  color: #452c20;
+  background: linear-gradient(102deg, #fff2e3, #ffe4d0 72%, #c33429);
+  border-bottom: 1px solid #c7a472;
+  text-shadow: none;
+}
+.catalog-sheet[data-category] .catalog-heading::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: auto;
+  height: 100%;
+  max-width: var(--folio-max, 86%);
+  aspect-ratio: var(--folio-ratio, 3) / 1;
+  z-index: -1;
+  background: var(--folio-art) right center / auto 100% no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--folio-fade, 17%));
+  mask-image: linear-gradient(to right, transparent, #000 var(--folio-fade, 17%));
+}
+.catalog-sheet[data-category] .catalog-heading-copy {
+  max-width: 68%;
+}
+.catalog-sheet[data-category] .catalog-imprint {
+  color: #79543a;
+}
+.catalog-sheet[data-category] .catalog-series-name {
+  color: #472825;
+  text-shadow: none;
+}
+.catalog-sheet[data-category] .catalog-part {
+  position: absolute;
+  top: 12%;
+  right: 3.1%;
+  color: #fff2d8;
+  background: #641f20e8;
+  border-radius: 2px;
+  padding: .10em .46em;
+  font-size: clamp(9px, 2.05cqw, 13px);
+}
+.catalog-heading .brand-mark:not([data-brand="皇家小虎"], [data-brand="徐福记"], [data-brand="品尊轩"]) {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.catalog-sheet[data-category] .brand-caption {
+  line-height: 1.15;
+}
+
+/* Light lettering in the official artwork needs a dark ground. */
+.brand-mark:is([data-brand="徐福记"], [data-brand="皇家小虎"]) {
+  background: #482a21;
+  border-radius: 2px;
+  padding: 4px 7px;
+}
+.catalog-brand-line .brand-mark[data-brand="皇家小虎"] img {
+  width: clamp(94px, 23cqw, 148px);
+  max-width: 100%;
+  height: auto;
+}
+
+/* Preserve the packaging brand's native aspect ratio and its smallest lettering. */
+.brand-mark[data-brand="品尊轩"] { background: #1a3158; padding: 3px 6px; }
+.brand-mark[data-brand="品尊轩"] img { max-height: 42px; }
+.brand-mark[data-brand="威尔伯"] img { max-width: 60px; }
+.brand-mark[data-brand="清美"] img { max-width: 66px; }
+.brand-mark[data-brand="特诺娜"] img { max-width: 68px; }
+.brand-mark[data-brand="爱森"] img { max-height: 38px; }
+
+@container catalog-sheet (max-width: 280px) {
+  .catalog-sheet[data-category] .catalog-heading::before {
+    max-width: 68%;
+  }
+}
+
+/* The official vector supplies a viewBox but no intrinsic width or height. */
+.brand-mark[data-brand="良品铺子"] img {
+  width: 112px;
+  height: auto;
+  aspect-ratio: 158.03 / 54.47;
+}
+.catalog-heading .brand-mark[data-brand="良品铺子"] img {
+  width: clamp(76px, 19.8cqw, 112px);
+}
+
+/* Allow the actual heading height, including compact landscape leaves, to govern type and marks. */
+.book-frame .catalog-heading {
+  container: folio-heading / size;
+}
+.book-frame .catalog-heading-copy {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.catalog-heading .catalog-imprint {
+  font-size: clamp(9px, 2.35cqw, 14px);
+  margin-bottom: min(4px, 4cqh);
+}
+.catalog-heading .catalog-series-name {
+  white-space: nowrap;
+  line-height: 1.1;
+}
+.catalog-heading .catalog-word-title {
+  font-size: clamp(10px, min(4.4cqw, calc(64cqw / var(--word-count)), 30cqh), 31px);
+}
+.catalog-heading .catalog-brand-line {
+  min-width: 0;
+  gap: clamp(3px, 1.2cqw, 9px);
+}
+.catalog-heading .brand-mark img {
+  max-height: min(41px, 42cqh);
+}
+.catalog-heading .brand-caption {
+  font-size: clamp(10px, min(4.25cqw, calc(44cqw / var(--caption-count, 1)), 29cqh), 27px);
+}
+@container folio-heading (max-height: 42px) {
+  .catalog-heading-copy .catalog-imprint { margin-bottom: 1px; font-size: 8px; }
+  .catalog-heading .brand-mark { padding-block: 0; }
+  .catalog-heading .brand-mark img { max-height: 16px; }
+}
+
+/* Printed section furniture for the two contents leaves and the selection guide. */
+.book-index .book-index-illustration,
+.service-page .service-head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(105deg, #fff5e8 2%, #f8e6cf 70%, #efc7ab);
+  box-shadow: inset 0 -1px #bb9568;
+}
+.book-index .book-index-illustration::before,
+.service-page .service-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: 49%;
+  background: url("../assets/art/spring-plum-margin.webp") center / cover no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent, black 33%);
+  mask-image: linear-gradient(to right, transparent, black 33%);
+  pointer-events: none;
+}
+.book-index-fresh .book-index-illustration::before {
+  width: auto;
+  max-width: 47%;
+  aspect-ratio: 1.6;
+  background-image: url("../assets/art/spring-knot-margin.webp");
+  background-position: center;
+  -webkit-mask-image: linear-gradient(to right, transparent, black 31%);
+  mask-image: linear-gradient(to right, transparent, black 31%);
+}
+.book-index .book-index-masthead {
+  color: #734828;
+  letter-spacing: .105em;
+}
+.book-index .book-index-masthead::before { border-top-color: #b18248; }
+.book-index .book-index-title,
+.service-page .service-head h2 { color: #76272a; }
+.service-page .service-head {
+  text-align: left;
+  border-bottom: none;
+}
+.service-page .service-head::before { width: 37%; background-position: 66% 50%; }
+.service-page .service-head h2,
+.service-page .service-head p {
+  max-width: 65%;
+  margin-left: 0;
+  text-shadow: none;
+}
+.service-page .service-head p {
+  color: #5c382b;
+  line-height: 1.5;
+}
+
+/* The guide keeps its heading and folio while the four entries scroll on short leaves. */
+.service-page .service-head,
+.service-page .editorial-footer {
+  flex: 0 0 auto;
+}
+.service-page .service-cards {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #b28c68 transparent;
+}
+.service-cards > .service-item {
+  flex: 0 0 auto;
+}
+@media (max-width: 359px), (max-height: 700px) {
+  .service-page .service-head {
+    padding: 3.5% 6%;
+  }
+  .service-page .service-head h2 {
+    max-width: 75%;
+    font-size: 16px;
+    line-height: 1.25;
+    letter-spacing: .055em;
+  }
+  .service-page .service-head p {
+    max-width: 77%;
+  }
+  .service-page .service-head::before {
+    width: 24%;
+  }
+  .service-page .service-cards {
+    margin-block: 6px;
+    gap: 5px;
+  }
 }

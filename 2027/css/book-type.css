@@ -178,3 +178,32 @@
     -webkit-line-clamp: 2;
   }
 }
+
+/* Short landscape leaves keep the whole product photograph above its price. */
+@media (orientation: landscape) and (max-height: 700px) {
+  @container catalog-sheet (max-width: 418px) {
+    .catalog-grid.layout-7 { --spec-limit: 0; }
+    .catalog-grid.layout-7 .catalog-specs { display: none; }
+    .catalog-grid:not(.layout-1, .layout-2) .catalog-name > span { -webkit-line-clamp: 2; }
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  @container catalog-sheet (max-width: 280px) {
+    .catalog-sheet .catalog-grid {
+      --name-size: 10px;
+      --name-leading: 12px;
+      --spec-limit: 0;
+      --spec-size: 9px;
+      --price-size: 12px;
+      padding-inline: 3cqw;
+      column-gap: 2cqw;
+    }
+    .catalog-grid .catalog-specs { display: none; }
+    .catalog-sheet .catalog-product-copy { row-gap: 0; }
+    .catalog-grid:not(.layout-1) .catalog-name > span { -webkit-line-clamp: 1; }
+    .catalog-sheet .catalog-price-row { line-height: 1; gap: 2px; }
+    .catalog-grid .catalog-image { margin-bottom: 0; }
+    .catalog-grid .catalog-product { padding-bottom: .5cqw; }
+    .catalog-grid .catalog-product.is-wide .catalog-name { line-height: 12px; }
+  }
+}

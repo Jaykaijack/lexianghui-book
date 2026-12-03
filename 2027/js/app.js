@@ -6,19 +6,19 @@
   var SEARCH_BATCH_SIZE = 80;
 
   var BRAND_MARKS = {
-    '来伊份': 'lyfen.webp', '三只松鼠': 'three-squirrels.webp',
-    '良品铺子': 'bestore.webp', '沃隆': 'wolong.webp', '洽洽': 'qiaqia.webp',
-    '科尔沁': 'kerchin.webp', '袋鼠先生': 'kangaroo.webp', '姚生记': 'yaoshengji.webp',
+    '来伊份': 'lyfen-company-2026-d649f44a.webp', '三只松鼠': 'three-squirrels-official-68fa0638.webp',
+    '良品铺子': 'bestore-official-518e2cb2.svg', '沃隆': 'wolong-official-bc3e45d1.webp', '洽洽': 'qiaqia-official-81a96fd1.webp',
+    '袋鼠先生': 'kangaroo.webp', '姚生记': 'yaoshengji-official-7968a785.webp',
     '江中猴菇': 'jiangzhong.webp', 'Danisa皇冠': 'danisa.webp',
     '南区老大房': 'nq-laodafang.webp', '立丰': 'lifeng.webp', '法丽兹': 'franzzi.webp',
-    '姚朵朵': 'yaoduoduo.webp', '燕之坊': 'yanzhifang.webp',
-    '金龙鱼': 'jinlongyu.webp', '邻家饭香': 'linjiafanxiang.webp',
-    '特诺娜': 'tenorio.webp', '鲁花': 'luhua.webp', '清美': 'tramy.webp',
-    '皇家小虎': 'royal-tiger.webp', '威尔伯': 'wellburn.webp',
-    '印象外滩': 'impression-bund.webp', '牧森甄': 'musenzhen.webp',
-    '品尊轩': 'pinzunxuan.webp', '拾鲜生': 'shixiansheng.webp',
-    '爱森': 'aisen.webp', '巴比': 'babi.webp', '星巴克': 'starbucks.svg',
-    '神探伍伍': 'detective55.webp', '徐福记': 'xufuji.webp'
+    '燕之坊': 'yanzhifang.webp',
+    '金龙鱼': 'jinlongyu-official-2cd7faab.webp', '邻家饭香': 'linjiafanxiang.webp',
+    '特诺娜': 'tenorio-ea513e93.webp', '鲁花': 'luhua-official-7ec42903.webp', '清美': 'tramy-d2daf335.webp',
+    '皇家小虎': 'royal-tiger-official-ea3113de.webp', '威尔伯': 'wellburn-5aebe1f5.webp',
+    '印象外滩': 'impression-bund.webp', 
+    '品尊轩': 'pinzunxuan-supplied-3bcda8b7.webp', '拾鲜生': 'shixiansheng.webp',
+    '爱森': 'aisen-official-1d21f568.webp', '巴比': 'babi-official-10bfb62d.webp', '星巴克': 'starbucks.svg',
+    '神探伍伍': 'detective55.webp', '徐福记': 'xufuji-official-dc37741c.webp'
   };
 
   function brandMarkHtml(brand, file) {
@@ -440,6 +440,8 @@
 
   // Source-image fingerprints keep an approved crop tied to the exact photograph reviewed.
   var croppedThumbnails = new Set([
+    's01-01-whole-04133a18', 's01-02-whole-0db5ce55', 's01-03-whole-e6efa135',
+    's01-04-whole-387f0e8c', 's01-05-whole-902cfc7c', 's01-06-whole-cbb5bf62',
     'f0016f49ae', 'c6f8db60a2', '5fb78bf9b2', '0f13a26528', '713f2cffe7', '42f54c9e76',
     'faf44fa2af', '91f2696ae1', 'a41e0ad9df', '933fa42681', 'd18e6710b4', '1ec44aa843',
     '42b88ab5c9', 'ddfac42c5f', '9003f83c23', 'a700e486a0', '17733ade7b', '02354cdb6f',
@@ -489,17 +491,17 @@
     var mark = brandMarkHtml(brand);
     if (!mark && brand && !subject.includes(brand)) imprints.push(brand);
 
-    var html = '<div class="catalog-sheet ' + escapeHtml(pageObj.theme) + '">';
+    var html = '<div class="catalog-sheet ' + escapeHtml(pageObj.theme) + '" data-category="' + escapeHtml(series.category) + '">';
     html += '<header class="catalog-heading"><div class="catalog-heading-copy">';
     html += '<p class="catalog-imprint">' + escapeHtml(imprints.join(' · ')) + '</p>';
     if (mark) {
       var caption = subject.startsWith(brand) ? subject.slice(brand.length).trim() : subject;
-      if (!caption && ['星巴克', '神探伍伍', '特诺娜', '姚生记'].includes(brand)) caption = brand;
+      if (!caption && ['星巴克', '神探伍伍', '特诺娜'].includes(brand)) caption = brand;
       var longClass = caption.length >= 8 ? ' catalog-long-title' : '';
       html += '<h3 class="catalog-series-name catalog-brand-line' + longClass + '">' + mark +
-        (caption ? '<span class="brand-caption">' + escapeHtml(caption) + '</span>' : '') + '</h3>';
+        (caption ? '<span class="brand-caption" style="--caption-count:' + caption.length + '">' + escapeHtml(caption) + '</span>' : '') + '</h3>';
     } else {
-      html += '<h3 class="catalog-series-name">' + escapeHtml(subject) + '</h3>';
+      html += '<h3 class="catalog-series-name catalog-word-title" style="--word-count:' + subject.length + '">' + escapeHtml(subject) + '</h3>';
     }
     html += '</div>';
     if (pageObj.partTotal > 1) {
@@ -555,7 +557,7 @@
       '    <h2>企采礼赠 · 选品指引</h2>' +
       '    <p>全册汇总常温年礼与冷链生鲜两大篇章，支持目录跳页、单品搜寻与预算快选</p>' +
       '  </div>' +
-      '  <div class="service-cards">' +
+      '  <div class="service-cards" role="region" aria-label="选品指引正文" tabindex="0">' +
       '    <div class="service-item"><h3>一、上篇 · 甄选年礼</h3><p>从坚果礼盒、糕点和咖啡，到杂粮、食用油与调味品，可按受赠人的口味和预算挑选。</p></div>' +
       '    <div class="service-item"><h3>二、下篇 · 鲜味家宴专场</h3><p>精选原切牛排、草原羊肉、品牌猪肉、海鲜大礼包、崇明家禽与预制早餐套餐，提供冷链储存与配送指引。</p></div>' +
       '    <div class="service-item"><h3>三、点击商品看完整清单</h3><p>点开商品，可查看已提供的实物图、规格与套餐明细。底部搜索支持按关键词或预算筛选。</p></div>' +
@@ -849,7 +851,7 @@
       if (p.type === 'toc') {
         title = p.section === 'ambient' ? '上篇目录' : '下篇目录';
         sub = '按品类查找系列';
-        preview = '';
+        preview = p.section === 'ambient' ? 'assets/art/contents-upper-thumb.webp' : 'assets/art/contents-lower-thumb.webp';
       } else if (p.type === 'hero') {
         title = p.category;
         sub = '品类扉页';
@@ -861,11 +863,11 @@
       } else if (p.type === 'service') {
         title = '选品指引';
         sub = '企采说明';
-        preview = 'assets/art/band-nuts.webp';
+        preview = 'assets/art/guide-reader-thumb.webp';
       } else if (p.type === 'back') {
         title = '封底';
         sub = '乐享惠';
-        preview = 'assets/art/plate-nuts.webp';
+        preview = 'assets/art/back-cover-reader-thumb.webp';
       }
       html +=
         '<button type="button" class="thumb-item" data-jump-page="' + p.pageNum + '">' +
@@ -908,7 +910,7 @@
     if (markBrand === '老蟹坊' && p.name.includes('海鲜港') &&
         /\/(1ffcb20800|5542ce1c16|eadefaf7d2)\.webp$/.test(p.image || '')) {
       markBrand = '海鲜港';
-      itemMark = brandMarkHtml(markBrand, 'haixiangang.webp');
+      itemMark = '<span class="detail-badge">海鲜港</span>';
     }
     var isFresh = p.section === 'fresh';
     var pr = formatPriceParts(p.retailPrice);
@@ -964,6 +966,7 @@
 
     closeAllOverlays();
     el('detailModal').hidden = false;
+    el('detailContent').scrollTop = 0;
   }
 
   /* ======================== 6. 搜索弹窗 ======================== */
@@ -1090,7 +1093,7 @@
   function bindEvents() {
     var frame = el('bookFrame');
     var downPt = null;
-    var interactiveSelector = '.editorial-item, .book-index-scroll, .chapter-link, .cover-open';
+    var interactiveSelector = '.editorial-item, .book-index-scroll, .service-cards, .chapter-link, .cover-open';
     var touchStart = null;
 
     function markInteractiveDown(e) {
