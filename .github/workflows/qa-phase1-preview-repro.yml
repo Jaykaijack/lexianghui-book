@@ -1,0 +1,64 @@
+name: Reproduce Phase 1 card previews
+on:
+  push:
+    branches: [qa/phase1-preview-repro-4777759]
+    paths:
+      - '.github/workflows/qa-phase1-preview-repro.yml'
+      - 'scripts/build-card-previews.py'
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+      - name: Verify immutable input and install pinned Pillow wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code --quiet 4777759db1e47e4042ad236e1c9e11ea3c964234 HEAD -- 2027
+          uname -sm
+          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/card-venv"
+          printf '%s\n' 'Pillow==13.0.0 --hash=sha256:8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d' > "$RUNNER_TEMP/card-requirements.txt"
+          "$RUNNER_TEMP/card-venv/bin/pip" install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/card-requirements.txt"
+          "$RUNNER_TEMP/card-venv/bin/python" -c "import sys, PIL; from PIL import features; print(sys.version, PIL.__version__, features.version('webp'))"
+      - name: Regenerate complete preview set and validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/card-venv/bin/python" scripts/build-card-previews.py
+          "$RUNNER_TEMP/card-venv/bin/python" - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          base = Path("2027")
+          rows = json.loads((base/"data/card-previews.json").read_bytes())
+          assert rows == json.loads((base/"data/card-previews.js").read_text().split("=", 1)[1].strip().rstrip(";"))
+          sources = {p["image"] for s in json.loads((base/"data/catalog.json").read_bytes())["series"] for p in s["products"]}
+          assert len(rows) == 481 and set(rows) == sources
+          files = {v for row in rows.values() for v in row[:3] if v}
+          assert len(files) == 494 and all(row[0] != key for key,row in rows.items())
+          assert all(f.startswith("assets/card-previews/") and 0 < (base/f).stat().st_size <= 15000 for f in files)
+          previous = subprocess.check_output(["git", "ls-tree", "--name-only", "-r", "4777759db1e47e4042ad236e1c9e11ea3c964234", "2027/assets/card-previews"], text=True).splitlines()
+          assert len(previous) == 472
+          for name in previous:
+              path = Path(name)
+              assert path.parent == base/"assets/card-previews"
+              if path.relative_to(base).as_posix() not in files:
+                  path.unlink()
+          assert set(p.relative_to(base).as_posix() for p in (base/"assets/card-previews").iterdir()) == files
+          print(len(rows), "sources;", len(files), "WebPs")
+          PY
+      - name: Commit generated files to the QA branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- 2027/assets/card-previews 2027/data/card-previews.json 2027/data/card-previews.js
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "QA: regenerate and verify card previews on Linux ARM64"
+          echo "Result commit $(git rev-parse HEAD)"
+          echo "Card tree $(git rev-parse HEAD:2027/assets/card-previews)"
+          git ls-tree HEAD:2027/data card-previews.json card-previews.js
+          git ls-tree -r HEAD 2027/assets/card-previews
+          git push origin HEAD:refs/heads/qa/phase1-preview-repro-4777759
