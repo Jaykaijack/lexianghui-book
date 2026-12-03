@@ -1,0 +1,21 @@
+name: 画册源站公网验收
+on:
+  push:
+    branches: [qa/phase2-origin-external-1203]
+permissions:
+  contents: read
+jobs:
+  origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: 画册域名定向源站 HTTPS 和文件校验
+        run: python3 .github/origin-check.py
+      - name: 模拟手机翻页、打开商品、搜索和请求域名核验
+        run: |
+          npm install --prefix "$RUNNER_TEMP/reader-qa" --no-audit --no-fund --ignore-scripts playwright-core@1.57.0
+          NODE_PATH="$RUNNER_TEMP/reader-qa/node_modules" node .github/origin-reader.cjs
