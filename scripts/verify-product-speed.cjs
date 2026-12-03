@@ -122,7 +122,19 @@ async function captureProgression(browser,site){
  try {
   const sku='s20-05';
   await page.evaluate(()=>{const s=document.querySelector('#pageSlider');s.value='35';s.dispatchEvent(new Event('input',{bubbles:true}))});
-  const card=page.locator('.page[data-page-num="35"] article[data-sku-id="'+sku+'"]');
+  const markActualCard = sku => {
+    for(const c of document.querySelectorAll('.page[data-page-num="35"] article[data-sku-id="'+sku+'"]')){
+      const button=c.querySelector('.catalog-name');
+      const r=button.getBoundingClientRect();
+      if(!r.width||!r.height)continue;
+      const x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
+      if(x<0||y<0||x>=innerWidth||y>=innerHeight)continue;
+      const hit=document.elementFromPoint(x,y);
+      if(hit && c.contains(hit)) { c.dataset.probeVisibleCard='true';return true; }
+    }return false;
+  };
+  await page.waitForFunction(markActualCard,sku,{timeout:6000});
+  const card=page.locator('[data-probe-visible-card="true"]').first();
   await card.locator('.catalog-image img').evaluate(async i=>{await i.decode()});
   const urls=await card.evaluate((c,sku)=>({thumb:c.querySelector('.catalog-image img').currentSrc,full:new URL(window.__CATALOG_DATA__.series.flatMap(s=>s.products).find(p=>p.id===sku).image,document.baseURI).href}),sku);
   if(urls.thumb===urls.full)throw Error('P35 still uses its original as a thumbnail');

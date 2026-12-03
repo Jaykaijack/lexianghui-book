@@ -126,7 +126,22 @@ async function runRace(browser,viewport,label,mode,openBase) {
     await route.continue().catch(()=>{});
   });
   const open=async item=>{
-    await tab.locator('.page[data-page-num="5"] article[data-sku-id="'+item.id+'"] .catalog-name').click({timeout:5000});
+    // PageFlip can retain both the turning sheet and its live copy in the DOM.
+    // Resolve the button at an actual interactive point, then send native input.
+    const selector='.page[data-page-num="5"] article[data-sku-id="'+item.id+'"] .catalog-name';
+    const handle=await tab.waitForFunction(sel=>{
+      for(const e of document.querySelectorAll(sel)){
+        const r=e.getBoundingClientRect();
+        if(!r.width || !r.height || getComputedStyle(e).visibility!=='visible')continue;
+        for(const xf of [.5,.25,.75]){
+          const x=r.left+r.width*xf, y=r.top+r.height*.5;
+          if(x>0&&y>0&&x<innerWidth&&y<innerHeight&&e.contains(document.elementFromPoint(x,y))) return {x,y};
+        }
+      }
+      return false;
+    },selector,{timeout:6500,polling:'raf'});
+    const {x,y}=await handle.jsonValue();await handle.dispose();
+    if(label==='mobile')await tab.touchscreen.tap(x,y);else await tab.mouse.click(x,y);
   };
   const sourceReady=async url=>{
     await tab.waitForFunction(url=>{

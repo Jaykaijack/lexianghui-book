@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: catalog-preview-build
+  group: catalog-preview-build-${{ github.sha }}
   cancel-in-progress: true
 env:
   BASE_SHA: 6d5f3ec18f4ac87c72099b8ca938b3328ca3bf36
