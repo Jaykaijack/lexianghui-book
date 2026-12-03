@@ -458,8 +458,14 @@
     return path.slice(path.lastIndexOf('/') + 1).replace(/\.webp$/, '');
   }
 
-  function productThumbnail(product) {
+  function imagePreviews(product) {
+    return global.__CARD_PREVIEWS__ && global.__CARD_PREVIEWS__[product.image];
+  }
+
+  function productThumbnail(product, largeCard) {
     if (!product || !product.image) return '';
+    var previews = imagePreviews(product);
+    if (previews) return (largeCard && previews[2]) || previews[0];
     var key = imageFingerprint(product.image);
     return croppedThumbnails.has(key) ? 'assets/art/product-thumbs/' + key + '.webp' : product.image;
   }
@@ -512,7 +518,7 @@
     pageObj.products.forEach(function (product, index) {
       var wide = count === 2 || (count === 3 && index === 0) || (count === 5 && index === 4) || (count === 7 && index === 6);
       var price = formatPriceParts(product.retailPrice);
-      var thumbnail = productThumbnail(product);
+      var thumbnail = productThumbnail(product, count <= 3 && global.devicePixelRatio >= 1.5);
       var display = displayProduct(product, brand);
       var specs = previewContents(product, count <= 4 ? 6 : 4);
 
@@ -632,7 +638,7 @@
     Promise.all(ready).then(function () {
       if (ticket !== nextSpreadTicket) return;
       setTimeout(function () {
-        if (ticket !== nextSpreadTicket || nodes !== state.pageNodes || document.hidden) return;
+        if (ticket !== nextSpreadTicket || nodes !== state.pageNodes || document.hidden || !el('detailModal').hidden) return;
         hydrateSpread(next, true);
       }, 180);
     });
@@ -745,7 +751,7 @@
   }
 
   function closeAllOverlays() {
-    el('detailModal').hidden = true;
+    closeProductDetail();
     el('searchModal').hidden = true;
     el('shareModal').hidden = true;
     el('tocDrawer').hidden = true;
@@ -894,7 +900,55 @@
   }
 
   /* ======================== 5. 商品详情弹窗 ======================== */
-  function openProductDetail(skuId) {
+  var pendingDetailPhoto = null;
+
+  function closeProductDetail() {
+    el('detailModal').hidden = true;
+    if (pendingDetailPhoto) {
+      pendingDetailPhoto.removeAttribute('src');
+      pendingDetailPhoto = null;
+    }
+  }
+
+  function upgradeDetailPhoto(preview, originalPath) {
+    function showingPreview() {
+      return preview.isConnected && !el('detailModal').hidden;
+    }
+
+    function loadOriginal() {
+      preview.onload = preview.onerror = null;
+      if (!showingPreview()) return;
+      var source = global.localBookURL ? global.localBookURL(originalPath) : new URL(originalPath, document.baseURI).href;
+      if (source === preview.src) return;
+      var full = new Image();
+      pendingDetailPhoto = full;
+      full.alt = preview.alt;
+      full.decoding = 'async';
+      full.fetchPriority = 'high';
+
+      function finished() {
+        if (pendingDetailPhoto === full) pendingDetailPhoto = null;
+      }
+
+      function display() {
+        if (pendingDetailPhoto === full && showingPreview()) preview.replaceWith(full);
+        finished();
+      }
+
+      if (!full.decode) {
+        full.onload = display;
+        full.onerror = finished;
+      }
+      full.src = source;
+      if (full.decode) full.decode().then(display, finished);
+    }
+
+    // Start the larger request once the whole-box preview has loaded or failed.
+    if (preview.complete) loadOriginal();
+    else preview.onload = preview.onerror = loadOriginal;
+  }
+
+  function openProductDetail(skuId, card) {
     var found = null;
     for (var i = 0; i < state.indexedProducts.length; i++) {
       if (state.indexedProducts[i].product.id === skuId) {
@@ -934,8 +988,14 @@
     })) {
       photoNote = '<small class="detail-image-note">系列参考图，内配见本款清单。</small>';
     }
-    var imgHtml = p.image
-      ? '<img src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.name) + '">'
+    var previews = imagePreviews(p);
+    var cardImage = card && card.querySelector('.catalog-image img');
+    var firstPhoto = previews ? (previews[1] || (cardImage && cardImage.getAttribute('src')) || previews[0]) : p.image;
+    var dimensions = previews && previews[3] && previews[4]
+      ? ' width="' + previews[3] + '" style="aspect-ratio:' + previews[3] + '/' + previews[4] + '"'
+      : '';
+    var imgHtml = firstPhoto
+      ? '<img src="' + escapeHtml(firstPhoto) + '" alt="' + escapeHtml(p.name) + '"' + dimensions + ' fetchpriority="high">'
       : placeholderGiftSvg();
 
     el('detailContent').innerHTML =
@@ -967,6 +1027,9 @@
     closeAllOverlays();
     el('detailModal').hidden = false;
     el('detailContent').scrollTop = 0;
+    if (firstPhoto && firstPhoto !== p.image) {
+      upgradeDetailPhoto(el('detailContent').querySelector('.detail-visual img'), p.image);
+    }
   }
 
   /* ======================== 6. 搜索弹窗 ======================== */
@@ -1147,7 +1210,7 @@
         if (skuEl) {
           if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
           e.stopPropagation();
-          openProductDetail(skuEl.getAttribute('data-sku-id'));
+          openProductDetail(skuEl.getAttribute('data-sku-id'), skuEl);
         }
       },
       true
@@ -1283,11 +1346,9 @@
       goToPageNumber(Number(item.getAttribute('data-jump-page')), item.getAttribute('data-sku-id'));
     });
 
-    el('btnCloseDetail').addEventListener('click', function () {
-      el('detailModal').hidden = true;
-    });
+    el('btnCloseDetail').addEventListener('click', closeProductDetail);
     el('detailModal').addEventListener('click', function (e) {
-      if (e.target === el('detailModal')) el('detailModal').hidden = true;
+      if (e.target === el('detailModal')) closeProductDetail();
     });
 
     el('btnZoom').addEventListener('click', function () {
