@@ -519,6 +519,8 @@
       var wide = count === 2 || (count === 3 && index === 0) || (count === 5 && index === 4) || (count === 7 && index === 6);
       var price = formatPriceParts(product.retailPrice);
       var thumbnail = productThumbnail(product, count <= 3 && global.devicePixelRatio >= 1.5);
+      var previews = imagePreviews(product);
+      var dimensions = previews ? ' width="' + (previews[5] || previews[3]) + '" height="' + (previews[6] || previews[4]) + '"' : '';
       var display = displayProduct(product, brand);
       var specs = previewContents(product, count <= 4 ? 6 : 4);
 
@@ -526,8 +528,8 @@
       html += '<div class="catalog-image ' + productImageClass(product) + '"' +
         (photoCaption(product) ? ' data-caption="' + escapeHtml(photoCaption(product)) + '"' : '') + '>';
       html += thumbnail
-        ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '" decoding="async"' +
-          (lowPriority ? ' fetchpriority="low"' : '') + ' draggable="false">'
+        ? '<img src="' + escapeHtml(thumbnail) + '" alt="' + escapeHtml(product.name) + '"' + dimensions +
+          ' decoding="async" fetchpriority="' + (lowPriority ? 'low' : 'high') + '" draggable="false">'
         : placeholderGiftSvg();
       html += '</div><div class="catalog-product-copy">';
       html += '<button type="button" class="catalog-name" title="' + escapeHtml(display.name) + '" aria-label="查看' + escapeHtml(display.name) + '详情"><span>' + escapeHtml(display.name) + '</span></button>';
@@ -584,6 +586,7 @@
   }
 
   var nextSpreadTicket = 0;
+  var priorityPages = [];
 
   function visibleSpread(index) {
     // With showCover enabled, desktop pairs are [1,2], [3,4], ...
@@ -592,55 +595,59 @@
     return left + 1 < state.pages.length ? [left, left + 1] : [left];
   }
 
-  function hydrateSpread(index, lowPriority) {
-    var indices = visibleSpread(index);
-    indices.forEach(function (i) {
-      var node = state.pageNodes[i];
-      if (!node) return;
-      if (!state.hydrated.has(i)) {
-        node.innerHTML = '<div class="page-surface">' + renderPageContent(state.pages[i], lowPriority) + '</div>';
-        state.hydrated.add(i);
-      }
-      if (!lowPriority) {
-        node.querySelectorAll('img[fetchpriority="low"]').forEach(function (img) {
-          img.removeAttribute('fetchpriority');
-        });
-      }
-    });
-    return indices;
+  function settleCardPhoto(event) {
+    var img = event.target, box = img.parentElement;
+    if (!box || !box.classList.contains('catalog-image') || img.tagName !== 'IMG') return;
+    if (event.type === 'load') {
+      var fallback = box.querySelector('.card-img-placeholder');
+      if (fallback) fallback.remove();
+      box.dataset.photoState = 'ready';
+    } else if (box.dataset.photoState !== 'error') {
+      box.dataset.photoState = 'error';
+      box.insertAdjacentHTML('beforeend', placeholderGiftSvg());
+    }
   }
 
-  function queueNextSpread(index) {
-    var ticket = ++nextSpreadTicket;
-    var nodes = state.pageNodes;
-    // The closed book keeps the cover as the only initial image priority.
-    if (index === 0 || (navigator.connection && navigator.connection.saveData)) return;
-    var current = visibleSpread(index);
-    var next = current[current.length - 1] + 1;
-    if (next >= state.pages.length) return;
-    var images = [];
-    current.forEach(function (i) {
-      if (nodes[i]) images.push.apply(images, nodes[i].querySelectorAll('img'));
+  function setImagePriority(container, priority) {
+    container.querySelectorAll('img').forEach(function (img) {
+      img.setAttribute('fetchpriority', priority);
     });
-    var ready = images.map(function (img) {
-      if (img.complete) return Promise.resolve();
-      return new Promise(function (resolve) {
-        function done() {
-          img.removeEventListener('load', done);
-          img.removeEventListener('error', done);
-          resolve();
-        }
-        img.addEventListener('load', done);
-        img.addEventListener('error', done);
-        if (img.complete) done();
+  }
+
+  function hydratePage(index, lowPriority) {
+    var node = state.pageNodes[index];
+    if (!node) return;
+    var priority = lowPriority ? 'low' : 'high';
+    if (!state.hydrated.has(index)) {
+      // Set priorities on inert markup before inserting it and starting requests.
+      var template = document.createElement('template');
+      template.innerHTML = '<div class="page-surface">' + renderPageContent(state.pages[index], lowPriority) + '</div>';
+      setImagePriority(template.content, priority);
+      template.content.querySelectorAll('.catalog-image > img').forEach(function (img) {
+        img.parentElement.dataset.photoState = 'loading';
       });
+      node.replaceChildren(template.content);
+      state.hydrated.add(index);
+    } else if (node.dataset.imagePriority !== priority) {
+      setImagePriority(node, priority);
+    }
+    node.dataset.imagePriority = priority;
+  }
+
+  function preparePageWindow(index) {
+    var ticket = ++nextSpreadTicket;
+    var current = visibleSpread(index);
+    priorityPages.forEach(function (i) {
+      if (!current.includes(i)) hydratePage(i, true);
     });
-    Promise.all(ready).then(function () {
+    current.forEach(function (i) { hydratePage(i, false); });
+    priorityPages = current;
+    var next = current[current.length - 1] + 1;
+    // Run before the next paint, independently of image loading or open dialogs.
+    Promise.resolve().then(function () {
       if (ticket !== nextSpreadTicket) return;
-      setTimeout(function () {
-        if (ticket !== nextSpreadTicket || nodes !== state.pageNodes || document.hidden || !el('detailModal').hidden) return;
-        hydrateSpread(next, true);
-      }, 180);
+      hydratePage(next, true);
+      hydratePage(next + 1, true);
     });
   }
 
@@ -682,8 +689,10 @@
     frame.style.setProperty('--leaf-half', (dims.width / 2) + 'px');
     state.hydrated.clear();
     state.pageNodes = [];
+    priorityPages = [];
     root.innerHTML = '';
 
+    var leaves = document.createDocumentFragment();
     for (var i = 0; i < state.pages.length; i++) {
       var pageObj = state.pages[i];
       var div = document.createElement('div');
@@ -703,14 +712,13 @@
       div.setAttribute('data-density', isHard ? 'hard' : 'soft');
       div.setAttribute('data-page-num', String(pageObj.pageNum));
       div.innerHTML = '<div class="page-skeleton">第 ' + pageObj.pageNum + ' 页</div>';
-      root.appendChild(div);
+      leaves.appendChild(div);
       state.pageNodes.push(div);
     }
-
-    ++nextSpreadTicket;
-    hydrateSpread(targetPageIndex || 0, false);
+    root.appendChild(leaves);
 
     var pf = new global.St.PageFlip(root, {
+      startPage: targetPageIndex || 0,
       width: dims.width,
       height: dims.height,
       size: 'fixed',
@@ -729,24 +737,35 @@
     });
 
     pf.loadFromHTML(root.querySelectorAll('.page'));
+    pf.on('changeState', function (e) {
+      if (state.pageFlip !== pf) return;
+      var spread = visibleSpread(state.currentPageIndex);
+      var previous = spread[0] - 1;
+      if (e.data === 'flipping') {
+        var turn = pf.getFlipController().getCalculation();
+        if (turn) {
+          var target = turn.getDirection() === 0 ? spread[spread.length - 1] + 1 : previous;
+          if (target >= 0 && target < state.totalPages) preparePageWindow(target);
+        }
+      } else if ((e.data === 'user_fold' || e.data === 'fold_corner') && previous >= 0) {
+        // After a deep link the reverse side can be untouched when dragging starts.
+        visibleSpread(previous).forEach(function (i) {
+          if (!state.hydrated.has(i)) hydratePage(i, true);
+        });
+      }
+    });
     pf.on('flip', function (e) {
-      var changedPage = state.pageFlip === pf && state.currentPageIndex !== e.data;
+      if (state.pageFlip !== pf) return;
+      var changedPage = state.currentPageIndex !== e.data;
       state.currentPageIndex = e.data;
-      hydrateSpread(e.data, false);
-      queueNextSpread(e.data);
+      preparePageWindow(e.data);
       syncPageControls();
       if (changedPage && global.FlipSound) global.FlipSound.playFlip();
     });
 
-    if (targetPageIndex > 0 && targetPageIndex < state.pages.length) {
-      pf.turnToPage(targetPageIndex);
-      state.currentPageIndex = pf.getCurrentPageIndex();
-    } else {
-      state.currentPageIndex = 0;
-    }
-
     state.pageFlip = pf;
-    queueNextSpread(state.currentPageIndex);
+    state.currentPageIndex = pf.getCurrentPageIndex();
+    preparePageWindow(state.currentPageIndex);
     syncPageControls();
   }
 
@@ -760,17 +779,14 @@
 
   function goToPageNumber(pageNum, highlightSkuId) {
     var idx = Math.max(0, Math.min(state.pages.length - 1, pageNum - 1));
-    ++nextSpreadTicket;
-    hydrateSpread(idx, false);
+    preparePageWindow(idx);
     if (state.pageFlip) {
       state.pageFlip.turnToPage(idx);
       var actual = typeof state.pageFlip.getCurrentPageIndex === 'function' ? state.pageFlip.getCurrentPageIndex() : idx;
-      hydrateSpread(actual, false);
       state.currentPageIndex = actual;
     } else {
       state.currentPageIndex = idx;
     }
-    queueNextSpread(state.currentPageIndex);
     syncPageControls();
     if (highlightSkuId) {
       setTimeout(function () {
@@ -918,6 +934,12 @@
     function loadOriginal() {
       preview.onload = preview.onerror = null;
       if (!showingPreview()) return;
+      var fallback;
+      if (!preview.naturalWidth) {
+        preview.hidden = true;
+        preview.insertAdjacentHTML('afterend', placeholderGiftSvg());
+        fallback = preview.nextElementSibling;
+      }
       var source = global.localBookURL ? global.localBookURL(originalPath) : new URL(originalPath, document.baseURI).href;
       if (source === preview.src) return;
       var full = new Image();
@@ -931,7 +953,10 @@
       }
 
       function display() {
-        if (pendingDetailPhoto === full && showingPreview()) preview.replaceWith(full);
+        if (pendingDetailPhoto === full && showingPreview()) {
+          preview.replaceWith(full);
+          if (fallback) fallback.remove();
+        }
         finished();
       }
 
@@ -1155,6 +1180,9 @@
   /* ======================== 9. 事件绑定与启动 ======================== */
   function bindEvents() {
     var frame = el('bookFrame');
+    // PageFlip may clone a leaf during a turn. Capture works on originals and clones.
+    frame.addEventListener('load', settleCardPhoto, true);
+    frame.addEventListener('error', settleCardPhoto, true);
     var downPt = null;
     var interactiveSelector = '.editorial-item, .book-index-scroll, .service-cards, .chapter-link, .cover-open';
     var touchStart = null;
@@ -1194,7 +1222,6 @@
         if (e.target.closest('.cover-open') && state.currentPageIndex === 0 && state.zoomIndex === 0) {
           if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
           e.stopPropagation();
-          hydrateSpread(1, false);
           state.pageFlip.flipNext();
           return;
         }
@@ -1442,16 +1469,9 @@
   }
 
   function loadCatalogAndStart() {
-    var cat = global.__CATALOG_DATA__;
-    if (cat) {
-      startWithCatalog(cat);
-      return;
-    }
-    fetch('data/catalog.json')
-      .then(function (r) {
-        return r.json();
-      })
-      .then(startWithCatalog);
+    global.bookDataReady.then(function (catalog) {
+      if (catalog) startWithCatalog(catalog);
+    });
   }
 
   function startWithCatalog(catalog) {
@@ -1473,13 +1493,17 @@
     initFlipbook(startIdx);
     bindEvents();
     requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
+      function reveal() {
         document.documentElement.classList.remove('reader-booting', 'opens-inside');
-        if (initialLeaf && initialLeaf.dataset.openRequested && startIdx === 0) {
-          hydrateSpread(1, false);
-          state.pageFlip.flipNext();
-        }
-      });
+      }
+      // PageFlip's first frame initializes its animation clock. An earlier tap
+      // can start its normal cover turn on this frame without another frame's wait.
+      if (initialLeaf && initialLeaf.dataset.openRequested && startIdx === 0) {
+        reveal();
+        state.pageFlip.flipNext();
+      } else {
+        requestAnimationFrame(reveal);
+      }
     });
   }
 

@@ -1,0 +1,15 @@
+@font-face {
+  font-family: "LXH Book Serif";
+  src: url("../assets/fonts/noto-serif-715f59cc.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXH Book Sans";
+  src: url("../assets/fonts/noto-sans-f70012be.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

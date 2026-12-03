@@ -166,6 +166,31 @@
   user-select: none;
 }
 
+.catalog-image[data-photo-state="loading"]::before,
+.catalog-image[data-photo-state="error"]::before {
+  content: "";
+  position: absolute;
+  inset: 3%;
+  pointer-events: none;
+  border-radius: 3px;
+  background: #eee5d5;
+}
+
+.catalog-image[data-photo-state="loading"]::before {
+  background-image: linear-gradient(110deg, transparent 34%, #f9f2e7 50%, transparent 66%);
+  background-size: 240% 100%;
+  animation: card-paper-light 1.6s ease-in-out infinite;
+}
+@keyframes card-paper-light {
+  from { background-position: 100% 0; }
+  to { background-position: -80% 0; }
+}
+
+.catalog-image[data-photo-state] > img { transition: opacity .18s ease-out; }
+.catalog-image[data-photo-state="loading"] > img { opacity: 0; }
+.catalog-image[data-photo-state="error"] > img { visibility: hidden; }
+.catalog-image[data-photo-state="error"] > .card-img-placeholder { position: absolute; inset: 3%; }
+
 .catalog-image.is-cutout img { filter: drop-shadow(0 4px 4px rgba(68, 42, 25, .17)); }
 .catalog-image.is-photo img { padding-inline: 1.2cqw; }
 .catalog-image.is-cropped-photo img { mix-blend-mode: multiply; }
@@ -318,4 +343,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .catalog-sheet .catalog-product { transition: none; }
+  .catalog-image[data-photo-state="loading"]::before { animation: none; background-image: none; }
+  .catalog-image[data-photo-state] > img { transition: none; opacity: 1; }
 }
