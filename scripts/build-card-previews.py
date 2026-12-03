@@ -1,8 +1,8 @@
-"""Build browser and file:// card previews from the published photographs.
+"""Build content-addressed WebP previews and matching online/offline manifests.
 
-Run from any directory with Python 3 and Pillow. No workbook, network, or
-private assets are required. Content-addressed files are written before the
-manifest so readers always see a complete generation.
+Run with Python 3 and Pillow. Only published images are read. All new images
+are installed before either manifest changes. Cached generations are left on
+disk and can be pruned separately after checking their references.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -17,92 +18,97 @@ from PIL import Image
 
 SITE = Path(__file__).resolve().parents[1] / "2027"
 DEST = SITE / "assets" / "card-previews"
-MANIFEST = SITE / "data" / "card-previews.js"
+LONG_EDGE = 440
+MAX_BYTES = 15_000
 
 
 def atomic_write(path: Path, data: bytes) -> None:
     if path.is_file() and path.read_bytes() == data:
         return
-    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        tmp.write(data)
-        staged = Path(tmp.name)
-    staged.replace(path)
+    tmp = NamedTemporaryFile(dir=path.parent, delete=False)
+    staged = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(data)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def approved_crops() -> set[str]:
-    # A number of old cropped assets remain on disk. Only this reviewed list
-    # is safe to display in a card. A file's presence alone is insufficient.
+    # Unapproved historical crops can still be present in product-thumbs.
     reader = (SITE / "js/app.js").read_text(encoding="utf-8")
-    approved = re.search(r"var croppedThumbnails = new Set\(\[(.*?)\]\);", reader, re.S)
-    if not approved:
+    match = re.search(r"var croppedThumbnails = new Set\(\[(.*?)\]\);", reader, re.S)
+    if not match:
         raise ValueError("Could not locate the reader's approved crop list.")
-    return set(re.findall(r"'([^']+)'", approved[1]))
+    return set(re.findall(r"'([^']+)'", match[1]))
 
 
-def sparse_card_images(series: list[dict]) -> set[str]:
-    # The reader paginates in groups of six and balances runs ending in
-    # seven, eight, ten, thirteen, or fourteen. Only a short series or
-    # the last three of a 6n+3 series can occupy a one-, two-, or three-item page.
-    leaves = set()
-    for group in series:
-        products = group["products"]
-        if len(products) <= 3:
-            leaves.update(p["image"] for p in products)
-        elif len(products) > 7 and len(products) % 6 == 3:
-            leaves.update(p["image"] for p in products[-3:])
-    return leaves
+def encode_preview(image: Image.Image) -> bytes:
+    def encode(quality: int) -> bytes:
+        output = io.BytesIO()
+        image.save(output, format="WEBP", method=5, quality=quality, alpha_quality=70)
+        return output.getvalue()
+
+    maximum_quality = 86
+    payload = encode(maximum_quality)
+    if len(payload) <= MAX_BYTES:
+        return payload
+    best = None
+    low, high = 0, maximum_quality - 1
+    while low <= high:
+        quality = (low + high) // 2
+        candidate = encode(quality)
+        if len(candidate) <= MAX_BYTES:
+            best = candidate
+            low = quality + 1
+        else:
+            high = quality - 1
+    if best is None:
+        raise ValueError(f"Cannot meet {MAX_BYTES}-byte budget at {image.size}.")
+    return best
 
 
-def small_image(source: str, long_edge: int) -> str:
-    path = SITE / source
-    previous_bytes = path.stat().st_size
-    if previous_bytes <= 14 * 1024:
-        return source
-    with Image.open(path) as original:
-        preview = original.copy()
-    preview.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
-    encoded = io.BytesIO()
-    preview.save(encoded, format="WEBP", quality=83, method=4, exact=True)
-    payload = encoded.getvalue()
-    # Skip a second encoding when the transfer saving is negligible.
-    if len(payload) >= previous_bytes - max(1024, previous_bytes // 10):
-        return source
-    digest = hashlib.sha256(payload).hexdigest()[:20]
+def build_preview(path: Path) -> tuple[str, int, int]:
+    with Image.open(path) as photo:
+        if photo.format == "WEBP" and max(photo.size) <= LONG_EDGE and path.stat().st_size <= MAX_BYTES:
+            payload = path.read_bytes()
+        else:
+            photo.thumbnail((LONG_EDGE, LONG_EDGE), Image.Resampling.LANCZOS)
+            payload = encode_preview(photo)
+        width, height = photo.size
+    # Different catalog sources can contain identical pixels; keep each
+    # independently replaceable without changing the other source's URL.
+    source_key = path.relative_to(SITE).as_posix().encode("utf-8")
+    digest = hashlib.sha256(source_key + b"\0" + payload).hexdigest()[:20]
     target = DEST / (digest + ".webp")
     atomic_write(target, payload)
-    return target.relative_to(SITE).as_posix()
+    return target.relative_to(SITE).as_posix(), width, height
 
 
 def main() -> None:
     catalog = json.loads((SITE / "data/catalog.json").read_bytes())
-    wide_images = sparse_card_images(catalog["series"])
-    ordered_images = sorted({p["image"] for s in catalog["series"]
-                             for p in s["products"] if p["image"]})
+    originals = sorted({p["image"] for s in catalog["series"] for p in s["products"] if p["image"]})
     crops = approved_crops()
     DEST.mkdir(parents=True, exist_ok=True)
-    manifest = {}
-    for original in ordered_images:
-        source = Path(original)
-        card_source = original
-        if source.stem in crops:
-            card_source = (Path("assets/art/product-thumbs") / source.name).as_posix()
-        with Image.open(SITE / original) as photo:
-            width, height = photo.size
-        card = small_image(card_source, 320)
-        whole = small_image(original, 320) if card_source != original else ""
-        wide = ""
-        if original in wide_images and card != card_source:
-            candidate = small_image(card_source, 480)
-            if candidate != card:
-                wide = candidate
-        manifest[original] = [card, whole, wide, width, height]
 
-    rows = [json.dumps(k, ensure_ascii=False) + ":" +
-            json.dumps(row, ensure_ascii=False, separators=(",", ":"))
-            for k, row in manifest.items()]
-    result = "window.__CARD_PREVIEWS__={\n" + ",\n".join(rows) + "\n};\n"
-    atomic_write(MANIFEST, result.encode("utf-8"))
-    print(f"{len(manifest)} unique product images, {sum(bool(row[2]) for row in manifest.values())} larger card variants")
+    def make_row(original: str) -> tuple[str, list]:
+        source = SITE / original
+        card_source = SITE / "assets/art/product-thumbs" / source.name if source.stem in crops else source
+        with Image.open(source) as full:
+            width, height = full.size
+        card, card_width, card_height = build_preview(card_source)
+        whole = build_preview(source)[0] if card_source != source else ""
+        # Keep the legacy wide variant slot. The standard preview now serves
+        # large cards too. Use the original dimensions for the detail view.
+        return original, [card, whole, "", width, height, card_width, card_height]
+
+    with ThreadPoolExecutor(max_workers=5) as workers:
+        manifest = dict(workers.map(make_row, originals))
+    body = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
+    atomic_write(SITE / "data/card-previews.json", (body + "\n").encode("utf-8"))
+    atomic_write(SITE / "data/card-previews.js", ("window.__CARD_PREVIEWS__=" + body + ";\n").encode("utf-8"))
+    print(f"{len(manifest)} catalog image sources, {sum(bool(row[1]) for row in manifest.values())} whole-photo variants.")
 
 
 if __name__ == "__main__":
