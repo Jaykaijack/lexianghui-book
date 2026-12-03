@@ -287,16 +287,7 @@
 
   function renderCoverHtml() {
     if (jacketMarkup) return jacketMarkup;
-    // Readers opened from a previously cached HTML entry have no initial leaf.
-    return (
-      '<div class="book-cover book-cover-front">' +
-      '  <div class="book-cover-masthead">丁未羊年</div>' +
-      '  <div class="book-cover-title-block">' +
-      '    <h1 class="book-cover-title">乐享惠 <span>2027</span> 新年画册</h1>' +
-      '    <p class="book-cover-blessing">三阳开泰，福满人间</p>' +
-      '  </div>' +
-      '</div>'
-    );
+    return "<div class=\"book-cover book-cover-front approved-jacket\"> <picture class=\"jacket-plate\"> <source media=\"(max-width: 600px)\" srcset=\"assets/art/jacket-a-mobile-a832a9e5.webp\"> <img src=\"assets/art/jacket-a-print-85f56e64.webp\" width=\"967\" height=\"1289\" alt=\"红金封面，一只金羊从松枝间跃过山云\" fetchpriority=\"high\" draggable=\"false\"> </picture> <div class=\"jacket-transcript\"> <p>乐享惠</p><h1 class=\"book-cover-title\">2027 新春礼册</h1> <p>甄选年礼 · 鲜味家宴</p> <p class=\"book-cover-blessing\">瑞羊迎春，万家有福</p><p>新春纳吉，岁岁皆安</p> </div> <button class=\"cover-open\" type=\"button\" aria-label=\"翻开画册\"></button> </div>";
   }
 
   function renderBackCoverHtml() {
@@ -327,7 +318,7 @@
 
     var html = '<div class="book-index' + (isFresh ? ' book-index-fresh' : '') + '">';
     html += '<div class="book-index-illustration">';
-    html += '  <h2 class="book-index-title">目录</h2>';
+    html += '  <span class="book-index-masthead">乐享惠 2027 新春礼册</span><h2 class="book-index-title">目录</h2>';
     html += '</div>';
     html += '<div class="book-index-paper">';
     html += '  <div class="book-index-section"><h3>' + (isFresh ? '下篇 · 鲜味家宴' : '上篇 · 甄选年礼') + '</h3>';
@@ -354,14 +345,33 @@
     return html;
   }
 
+  function chapterArt(category) {
+    if (category === '坚果礼盒') return 'assets/art/chapter-nuts-d.webp';
+    if (category === '咖啡饮品') return 'assets/art/chapter-coffee-e.webp';
+    return 'assets/art/plate-' + CATEGORY_ILLUSTRATION[category] + '.webp';
+  }
+
   function renderHeroOpenerHtml(pageObj) {
     var series = pageObj.featuredSeries;
     var section = pageObj.section === 'fresh' ? '下篇 · 鲜味家宴' : '上篇 · 甄选年礼';
-    return '<section class="chapter-page chapter-' + escapeHtml(pageObj.theme) + '">' +
-      '<div class="chapter-copy"><p>' + section + '</p><h2>' + escapeHtml(pageObj.category) + '</h2>' +
-      '<div class="chapter-range">' + pageObj.seriesCount + ' 个系列 · ' + pageObj.productCount + ' 款年礼</div></div>' +
+    var count = pageObj.seriesCount + ' 个系列 · ' + pageObj.productCount + ' 款年礼';
+    var blessing = { '坚果礼盒': '年节好味，开盒见喜', '咖啡饮品': '一杯暖意，慢享新春' }[pageObj.category];
+    var title = '<h2>' + escapeHtml(pageObj.category) + '</h2>';
+    var art = '<img class="chapter-illustration" src="' + chapterArt(pageObj.category) + '" alt="" decoding="async">';
+    var copy = '<div class="chapter-copy"><p>' + section + '</p>' + title +
+      '<div class="chapter-range">' + count + '</div></div>';
+    if (blessing) {
+      art = '<div class="chapter-jacket">' + art +
+        '<header class="chapter-copy"><p>乐享惠 2027 新春礼册</p>' + title + '</header>' +
+        '<div class="chapter-inscription"><strong>' + blessing + '</strong>' +
+        '<small>品类氛围插画，并非具体商品实物</small></div></div>';
+      copy = '';
+    }
+    return '<section class="chapter-page chapter-' + escapeHtml(pageObj.theme) +
+      (blessing ? ' chapter-approved' : '') + '">' + art + copy +
       '<div class="chapter-footer"><button type="button" class="chapter-link" data-jump-page="' + series.startPage + '">' +
       (pageObj.seriesCount === 1 ? escapeHtml(series.title) : '翻阅本章') + ' <span aria-hidden="true">→</span></button>' +
+      (blessing ? '<span class="chapter-navigation-meta">' + section + ' · ' + count + '</span>' : '') +
       '<span class="chapter-folio">' + formatTwoDigit(pageObj.pageNum) + '</span></div></section>';
   }
 
@@ -834,16 +844,16 @@
     for (var i = 0; i < state.pages.length; i++) {
       var p = state.pages[i];
       var title = '封面';
-      var sub = state.catalog.meta.title;
-      var preview = 'assets/art/cover-thumb-5995883c.webp';
+      var sub = '乐享惠 2027 新春礼册';
+      var preview = 'assets/art/jacket-a-thumb-90fb54bc.webp';
       if (p.type === 'toc') {
         title = p.section === 'ambient' ? '上篇目录' : '下篇目录';
         sub = '按品类查找系列';
-        preview = 'assets/art/band-nuts.webp';
+        preview = '';
       } else if (p.type === 'hero') {
         title = p.category;
         sub = '品类扉页';
-        preview = 'assets/art/plate-' + (CATEGORY_ILLUSTRATION[p.category] || 'nuts') + '.webp';
+        preview = chapterArt(p.category);
       } else if (p.type === 'products') {
         title = p.series.title;
         sub = p.series.category;
@@ -917,6 +927,11 @@
     var photoNote = (found.seriesBrand === '清美' || p.id === 's08-05')
       ? '<small class="detail-image-note">图片仅供参考，商品以实际发货为准。</small>' : '';
     if (photoCaption(p)) photoNote = '<small class="detail-image-note">' + escapeHtml(photoCaption(p)) + '</small>';
+    if (p.image && state.indexedProducts.some(function (other) {
+      return other.product.id !== p.id && other.product.image === p.image;
+    })) {
+      photoNote = '<small class="detail-image-note">系列参考图，内配见本款清单。</small>';
+    }
     var imgHtml = p.image
       ? '<img src="' + escapeHtml(p.image) + '" alt="' + escapeHtml(p.name) + '">'
       : placeholderGiftSvg();
@@ -1075,7 +1090,7 @@
   function bindEvents() {
     var frame = el('bookFrame');
     var downPt = null;
-    var interactiveSelector = '.editorial-item, .book-index-scroll, .chapter-link';
+    var interactiveSelector = '.editorial-item, .book-index-scroll, .chapter-link, .cover-open';
     var touchStart = null;
 
     function markInteractiveDown(e) {
@@ -1110,6 +1125,13 @@
     frame.addEventListener(
       'click',
       function (e) {
+        if (e.target.closest('.cover-open') && state.currentPageIndex === 0 && state.zoomIndex === 0) {
+          if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
+          e.stopPropagation();
+          hydrateSpread(1, false);
+          state.pageFlip.flipNext();
+          return;
+        }
         var jumpEl = e.target.closest('.toc-entry, .chapter-link');
         if (jumpEl) {
           if (e.detail && downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) return;
@@ -1389,6 +1411,10 @@
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         document.documentElement.classList.remove('reader-booting', 'opens-inside');
+        if (initialLeaf && initialLeaf.dataset.openRequested && startIdx === 0) {
+          hydrateSpread(1, false);
+          state.pageFlip.flipNext();
+        }
       });
     });
   }

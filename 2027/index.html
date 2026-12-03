@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>乐享惠 2027 新年画册</title>
-  <meta name="description" content="乐享惠 2027 新年画册 · 甄选年礼 · 鲜味家宴">
-  <meta property="og:title" content="乐享惠 2027 新年画册">
+  <title>乐享惠 2027 新春礼册</title>
+  <meta name="description" content="乐享惠 2027 新春礼册 · 甄选年礼 · 鲜味家宴">
+  <meta property="og:title" content="乐享惠 2027 新春礼册">
   <script>
     (function () {
       var target = location.hash.match(/p=(\d+)/);
@@ -18,18 +18,19 @@
       jacket.as = 'image';
       jacket.fetchPriority = 'high';
       jacket.href = matchMedia('(max-width: 600px)').matches
-        ? 'assets/art/cover-mobile-db430cc5.webp' : 'assets/art/cover-wide-a363fb51.webp';
+        ? 'assets/art/jacket-a-mobile-a832a9e5.webp' : 'assets/art/jacket-a-print-85f56e64.webp';
       document.head.appendChild(jacket);
     })();
   </script>
+  <script defer src="js/sound.js?v=e7381f5c5c"></script>
   <link rel="canonical" href="https://book.lexianghui.com.cn/">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%238f141a' stroke='%23e4c174' stroke-width='2'/><text x='16' y='21' text-anchor='middle' fill='%23faecc3' font-size='15' font-weight='bold'>乐</text></svg>">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/book-front.css?v=e2fa0fd4b4">
-  <link rel="stylesheet" href="css/book-products.css">
-  <link rel="stylesheet" href="css/book-reader.css">
-  <link rel="stylesheet" href="css/book-art.css?v=2886a435ce">
-  <link rel="stylesheet" href="css/book-type.css?v=ad653c924c">
+  <link rel="stylesheet" href="css/style.css?v=d1405aed64">
+  <link rel="stylesheet" href="css/book-front.css?v=91ee7042bb">
+  <link rel="stylesheet" href="css/book-products.css?v=7e3feadb87">
+  <link rel="stylesheet" href="css/book-reader.css?v=1eb569eab8">
+  <link rel="stylesheet" href="css/book-art.css?v=6f0747c9da">
+  <link rel="stylesheet" href="css/book-type.css?v=0929d04696">
   <script>
     if (location.protocol === 'file:') {
       var offlineFonts = document.createElement('link');
@@ -40,8 +41,27 @@
   </script>
   <style>
     .reader-booting .book-frame { transition: none; }
+    /* Show the same approved plate in the first HTML response while its sharp image arrives. */
+    .jacket-plate {
+      background: url("data:image/webp;base64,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") center / contain no-repeat;
+    }
     .opens-inside .first-leaf { display: none; }
     .reader-booting .toolbar, .reader-booting .side-nav { visibility: hidden; }
+    .cover-open {
+      position: absolute;
+      z-index: 3;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    .cover-open:focus-visible { outline: 2px solid #fff1c8; outline-offset: -5px; }
+    @media (min-width: 960px) {
+      .page .cover-open { pointer-events: none; }
+    }
     .first-leaf {
       --leaf-space: calc(100dvh - max(12px, env(safe-area-inset-top, 0px)) - var(--reader-bottom));
       width: min(604px, calc((100vw - 108px) / 2), calc(var(--leaf-space) * 604 / 825));
@@ -70,12 +90,17 @@
       <div class="book-frame" id="bookFrame">
         <div id="flipbookRoot" class="flipbook-root" aria-live="polite">
           <div id="firstLeaf" class="first-leaf">
-            <div class="book-cover book-cover-front">
-              <div class="book-cover-masthead">丁未羊年</div>
-              <div class="book-cover-title-block">
-                <h1 class="book-cover-title">乐享惠 <span>2027</span> 新年画册</h1>
-                <p class="book-cover-blessing">三阳开泰，福满人间</p>
+            <div class="book-cover book-cover-front approved-jacket">
+              <picture class="jacket-plate">
+                <source media="(max-width: 600px)" srcset="assets/art/jacket-a-mobile-a832a9e5.webp">
+                <img src="assets/art/jacket-a-print-85f56e64.webp" width="967" height="1289" alt="红金封面，一只金羊从松枝间跃过山云" fetchpriority="high" draggable="false">
+              </picture>
+              <div class="jacket-transcript">
+                <p>乐享惠</p><h1 class="book-cover-title">2027 新春礼册</h1>
+                <p>甄选年礼 · 鲜味家宴</p>
+                <p class="book-cover-blessing">瑞羊迎春，万家有福</p><p>新春纳吉，岁岁皆安</p>
               </div>
+              <button class="cover-open" type="button" aria-label="翻开画册"></button>
             </div>
           </div>
         </div>
@@ -91,6 +116,19 @@
       <button type="button" id="btnResetZoom" class="zoom-reset-btn">还原</button>
     </div>
   </main>
+  <script>
+    document.getElementById('firstLeaf').addEventListener('click', function () {
+      this.dataset.openRequested = 'true';
+      // A tap can arrive even before the deferred sound script on a cold connection.
+      if (!window.FlipSound && !window.bookOpeningAudio) {
+        try {
+          var Context = window.AudioContext || window.webkitAudioContext;
+          window.bookOpeningAudio = new Context();
+          window.bookOpeningAudio.resume().catch(function () {});
+        } catch (e) {}
+      }
+    });
+  </script>
 
   <!-- 缩略图速览条 -->
   <section class="thumb-strip-panel" id="thumbStripPanel" hidden aria-label="页面缩略图">
@@ -229,11 +267,10 @@
     </div>
   </div>
 
-  <script defer src="data/catalog-data.js?v=95862f6989"></script>
+  <script defer src="data/catalog-data.js?v=f7e7508b3a"></script>
   <script defer src="vendor/page-flip.browser.js"></script>
   <script defer src="vendor/qrcode.js"></script>
-  <script defer src="js/sound.js?v=536fba6a64"></script>
-  <script defer src="js/search.js"></script>
-  <script defer src="js/app.js?v=f7ca86b4fd"></script>
+  <script defer src="js/search.js?v=cf424ee38f"></script>
+  <script defer src="js/app.js?v=6d128697fa"></script>
 </body>
 </html>

@@ -5,7 +5,8 @@
   var AudioContext = global.AudioContext || global.webkitAudioContext;
   var preferenceKey = 'lexianghui.2027.flipSound';
   var enabled = true;
-  var context;
+  var context = global.bookOpeningAudio;
+  delete global.bookOpeningAudio;
   var turningPage;
   var currentSource;
   var resumePromise;
