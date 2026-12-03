@@ -1,0 +1,19 @@
+name: Check catalog build runner
+on:
+  push:
+    branches:
+      - perf/build-card-photos-1203
+    paths:
+      - .github/workflows/card-photo-runner-probe.yml
+permissions:
+  contents: read
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check installed tools
+        run: |
+          python3 --version
+          node --version
+          git --version
